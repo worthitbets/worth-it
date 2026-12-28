@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Worth It?</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--y:#ffd91a;--ink:#17130a;--red:#d6001c;--paper:#fffdf6;--soft:#5e5747;--line:#ded7c2}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.w{max-width:1120px;margin:auto;padding-inline:max(16px,4vw)}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
+h1,h2,.big{font-weight:900;font-stretch:115%;line-height:1;letter-spacing:-.02em}h2{font-size:clamp(28px,6vw,42px)}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px;border-radius:10px;border:2px solid var(--ink);background:none;padding:0 16px;font-weight:700}
+button.k{background:var(--ink);color:#fff}button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid #0a5cff;outline-offset:2px}.s{font-size:14px;color:var(--soft)}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.hero{background:var(--y);padding-bottom:48px}
+.bar{display:flex;justify-content:space-between;align-items:center;padding-block:14px;gap:12px}
+.logo{font-weight:900;font-stretch:115%;font-size:22px;background:var(--red);color:#fff;padding:4px 12px;border-radius:8px;transform:rotate(-2deg)}
+.bar nav{display:flex;gap:18px}.bar a{color:inherit;font-weight:700;text-underline-offset:4px;padding-block:10px}
+.hero h1{font-size:clamp(38px,9.5vw,76px);max-width:11ch;margin:18px 0 10px}.hero .sub{font-size:18px;max-width:36em;margin-bottom:28px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:36px;align-items:start}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+.rec{background:#fff;padding:22px 20px 30px;filter:drop-shadow(0 6px 0 rgba(23,19,10,.16));--z:12px;
+ -webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/var(--z) 100%;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/var(--z) 100%}
+.rh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.rh h2{font-size:26px}
+.seg{display:flex;gap:4px}.seg button{padding:0 14px}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
+#legs li{display:flex;justify-content:space-between;gap:12px;border-top:2px dashed var(--line);padding:10px 0}#legs b{font-size:17px}
+.r{text-align:right;white-space:nowrap}
+#pay{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid var(--ink);padding:14px 0 8px;gap:12px}#pay .big{font-size:38px;display:block;margin-top:4px}
+#psave{width:100%;margin-top:14px;background:var(--red);border-color:var(--red);color:#fff}
+</style>
+<header class="hero"><div class="w">
+<div class="bar"><span class="logo">Worth It?</span><nav><a href="#games">Games</a><a href="#saved">Scoreboard</a></nav></div>
+<h1>Know what a bet is really worth</h1>
+<p class="sub">We compare Kalshi's price with what the sportsbooks think, take out the fee, and tell you straight. <b>Last checked Sun Dec 27, 6:18 PM CST.</b> Prices move, so look at Kalshi again before trusting one.</p>
+<div class="two">
+<section class="rec" aria-labelledby="ph"><div class="rh"><h2 id="ph">Today's parlay</h2><div class="seg" id="size"></div></div><ul id="legs"></ul><div id="pay"></div><p class="s" id="pwhy"></p></section>
+<style>
+.tag{background:#fff;border-radius:22px;overflow:hidden;box-shadow:0 6px 0 rgba(23,19,10,.16);scroll-margin-top:16px}
+.tt{padding:20px 22px 6px;position:relative}.tt::before{content:"";position:absolute;right:22px;top:20px;width:26px;height:26px;border-radius:50%;background:var(--y);box-shadow:inset 0 3px 0 rgba(23,19,10,.22)}
+#who{font-size:22px;font-weight:800;line-height:1.2;padding-right:44px}
+.pr{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:8px}
+#num{font-size:clamp(104px,29vw,168px);line-height:.82;display:flex;letter-spacing:-.05em}#num sup{font-size:.4em;line-height:1;margin-left:.1em}
+.pr .r{padding-bottom:4px}.pr .r b{display:block;font-size:26px;font-weight:900;line-height:1.1;margin-bottom:6px}
+#v{padding:18px 22px 20px;margin-top:20px;transition:background .15s}#big{font-size:clamp(34px,8.6vw,54px);margin-bottom:6px}
+#v[data-k=good]{background:var(--red);color:#fff}#v[data-k=fair]{background:#e9e2cd}#v[data-k=bad]{background:var(--ink);color:#fff}#v[data-k=check]{background:#0a4fd6;color:#fff}
+.sl{padding:16px 22px 20px}.scale{position:relative;padding-top:26px}
+#fair{position:absolute;left:50%;top:0;transform:translateX(-50%);font-size:14px;font-weight:700;white-space:nowrap}#fair::after{content:"";display:block;width:3px;height:40px;margin:2px auto 0;background:var(--ink)}
+#price{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;position:relative;background:linear-gradient(var(--line),var(--line)) center/100% 8px no-repeat}
+#price::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;border-radius:50%;background:var(--y);border:4px solid var(--ink)}
+#price::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:var(--y);border:4px solid var(--ink)}
+.ends{display:flex;justify-content:space-between;margin-bottom:14px}.act{display:flex;gap:10px}.act button{flex:1}
+</style>
+<section class="tag" id="tag" aria-label="Price check"><div class="tt"><p id="who"></p><div class="pr"><div class="big" id="num"></div><div class="r"><span class="s">Worth</span><b id="wth"></b><span class="s">Fee</span><b id="fe"></b></div></div></div>
+<div id="v" aria-live="polite"><p class="big" id="big"></p><p id="why"></p></div>
+<div class="sl"><label for="price"><b>What if the price changes? Slide it.</b></label><div class="scale"><div id="fair"></div><input id="price" type="range" step="1"></div><div class="ends s"><span id="lo"></span><span id="hi"></span></div>
+<div class="act"><button id="reset">Back to the real price</button></div></div></section>
+</div></div></header>
+<style>
+#games{padding-block:52px 20px}.find{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 12px}
+#q{flex:1 1 200px;font:inherit;min-height:48px;padding:0 14px;border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink)}
+#only[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+#tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 4px 16px;margin-inline:-4px}#tabs button{flex:none;border-color:var(--line)}#tabs [aria-pressed=true]{background:var(--y);border-color:var(--ink)}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px}
+.g{background:#fff;border:2px solid var(--line);border-radius:16px;padding:14px}.g>p{margin-bottom:6px}
+.g button{display:grid;grid-template-columns:minmax(0,1fr) auto 64px;gap:10px;align-items:center;width:100%;text-align:left;border:2px solid transparent;padding:6px 6px 6px 8px}
+.g button[aria-pressed=true]{border-color:var(--ink)}.g b{font-size:17px;line-height:1.2}
+.p{background:var(--y);border-radius:8px;text-align:center;font-weight:900;font-size:20px;padding:5px 0}
+.m{font-size:14px;font-weight:700;color:var(--soft)}.m.good{color:var(--red)}
+</style>
+<main class="w"><section id="games"><h2>Check any game</h2>
+<div class="find"><input id="q" type="search" placeholder="Search a team" aria-label="Search a team"><button id="only">Only show Worth it</button></div>
+<div id="tabs"></div><div id="list"></div></section>
+<style>
+#saved{padding-block:36px 52px}.st{display:flex;flex-wrap:wrap;gap:12px 40px;margin:16px 0 8px}.st .big{display:block;font-size:30px;margin-top:4px}.about{padding-block:36px}.about p{margin-top:8px;max-width:80ch}#log{margin-top:14px}#log li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:2px dashed var(--line);padding:12px 0}
+.how{background:var(--ink);color:#fff;padding-block:48px}.how ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px;margin-top:22px}.how h3{font-size:21px;color:var(--y);margin-bottom:4px}
+footer{background:var(--y);padding-block:26px}footer p{max-width:62ch}
+</style>
+<section id="saved"><h2>Scoreboard</h2><div class="st"><div><span class="s">Finished</span><span class="big">None yet</span></div><div><span class="s">Profit, 1 contract each</span><span class="big">None yet</span></div><div><span class="s">Edge at last check</span><span class="big">None yet</span></div></div><p class="s">Still testing. A short winning streak proves nothing, so wait for a few hundred finished bets.</p><ul id="log"><li>No picks yet.</li></ul></section></main>
+<section class="how"><div class="w"><h2>How it works</h2><ol>
+<li><h3>See the real value</h3><p>Sportsbooks spend all day pricing games. We take out their cut to see what a bet is worth.</p></li>
+<li><h3>Compare the price</h3><p>We line that up with Kalshi's price and count the fee, so there are no surprises.</p></li>
+<li><h3>Get a straight answer</h3><p>Worth it, close call, or not worth it. A good price can still lose, and we say so.</p></li></ol></div></section>
+<section class="about"><div class="w"><h2>About this check</h2><p>NFL: compared 2 of 3 Kalshi games. Skipped: 1 already started, 0 with too few sportsbooks, 0 with names that didn&#x27;t match, 0 with no sportsbook odds found</p><p>College football: compared 7 of 8 Kalshi games. Skipped: 0 already started, 0 with too few sportsbooks, 1 with names that didn&#x27;t match, 0 with no sportsbook odds found</p><p>Name mismatch. Kalshi says Utah / Miami (FL), sportsbooks say Miami Hurricanes at Utah Utes</p><p>NBA: compared 4 of 30 Kalshi games. Skipped: 7 already started, 0 with too few sportsbooks, 0 with names that didn&#x27;t match, 19 with no sportsbook odds found</p><p>College basketball: compared 9 of 133 Kalshi games. Skipped: 0 already started, 3 with too few sportsbooks, 4 with names that didn&#x27;t match, 117 with no sportsbook odds found</p><p>Name mismatch. Kalshi says Texas Tech / Mississippi Valley St., sportsbooks say Miss Valley St Delta Devils at Texas Tech Red Raiders</p><p>Name mismatch. Kalshi says Oklahoma / Louisiana-Monroe, sportsbooks say UL Monroe Warhawks at Oklahoma Sooners</p><p>Name mismatch. Kalshi says Florida / LIU, sportsbooks say Syracuse Orange at Florida St Seminoles</p><p>Name mismatch. Kalshi says Miami (FL) / NC St., sportsbooks say NC State Wolfpack at Miami Hurricanes</p><p>Odds credits left this month: 476</p></div></section>
+<footer><div class="w"><p><b>Free test, not betting advice.</b> 21+. Nothing here is a promise. Most parlays lose. If betting stops being fun, call 1-800-GAMBLER.</p></div></footer>
+<script>{
+const $=i=>document.getElementById(i);
+// team, Kalshi price, what it is worth (cents)
+const G=[{"t": 1798420200000, "when": "Sun Dec 27, 7:10 PM", "sport": "NBA", "teams": [["Denver Nuggets", 82.0, 80.7, "Indiana Pacers"], ["Indiana Pacers", 19.0, 16.91, "Denver Nuggets"]]}, {"t": 1798420800000, "when": "Sun Dec 27, 7:20 PM", "sport": "NFL", "teams": [["Jacksonville Jaguars", 63.0, 61.56, "Dallas Cowboys"], ["Dallas Cowboys", 39.0, 37.47, "Jacksonville Jaguars"]]}, {"t": 1798422000000, "when": "Sun Dec 27, 7:40 PM", "sport": "NBA", "teams": [["Minnesota Timberwolves", 50.0, 49.33, "Golden State Warriors"], ["Golden State Warriors", 52.0, 50.0, "Minnesota Timberwolves"]]}, {"t": 1798423800000, "when": "Sun Dec 27, 8:10 PM", "sport": "NBA", "teams": [["Los Angeles Clippers", 23.0, 22.0, "Philadelphia 76ers"], ["Philadelphia 76ers", 78.0, 75.94, "Los Angeles Clippers"]]}, {"t": 1798423800000, "when": "Sun Dec 27, 8:10 PM", "sport": "NBA", "teams": [["Los Angeles Lakers", 47.0, 47.33, "Memphis Grizzlies"], ["Memphis Grizzlies", 54.0, 52.22, "Los Angeles Lakers"]]}, {"t": 1798484400000, "when": "Mon Dec 28, 1:00 PM", "sport": "College football", "teams": [["Army Black Knights", 60.0, 59.16, "Virginia Tech Hokies"], ["Virginia Tech Hokies", 41.0, 39.73, "Army Black Knights"]]}, {"t": 1798495200000, "when": "Mon Dec 28, 4:00 PM", "sport": "College football", "teams": [["Duke Blue Devils", 25.0, 23.77, "Arizona Wildcats"], ["Arizona Wildcats", 76.0, 73.84, "Duke Blue Devils"]]}, {"t": 1798495200000, "when": "Mon Dec 28, 4:00 PM", "sport": "College basketball", "teams": [["Charleston Southern Buccaneers", 11.0, 9.12, "Old Dominion Monarchs"], ["Old Dominion Monarchs", 90.0, 87.33, "Charleston Southern Buccaneers"]]}, {"t": 1798504200000, "when": "Mon Dec 28, 6:30 PM", "sport": "College basketball", "teams": [["Mississippi St Bulldogs", 94.0, 92.24, "Campbell Fighting Camels"], ["Campbell Fighting Camels", 7.0, 3.92, "Mississippi St Bulldogs"]]}, {"t": 1798504200000, "when": "Mon Dec 28, 6:30 PM", "sport": "College basketball", "teams": [["Central Arkansas Bears", 90.0, 88.3, "Stetson Hatters"], ["Stetson Hatters", 11.0, 8.57, "Central Arkansas Bears"]]}, {"t": 1798506000000, "when": "Mon Dec 28, 7:00 PM", "sport": "College basketball", "teams": [["Tarleton State Texans", 74.0, 74.35, "West Florida Argonauts"], ["West Florida Argonauts", 27.0, 23.54, "Tarleton State Texans"]]}, {"t": 1798506900000, "when": "Mon Dec 28, 7:15 PM", "sport": "NFL", "teams": [["New York Giants", 29.0, 27.83, "Detroit Lions"], ["Detroit Lions", 73.0, 70.82, "New York Giants"]]}, {"t": 1798513200000, "when": "Mon Dec 28, 9:00 PM", "sport": "College basketball", "teams": [["Cornell Big Red", 10.0, 8.47, "Washington Huskies"], ["Washington Huskies", 91.0, 88.3, "Cornell Big Red"]]}, {"t": 1798563600000, "when": "Tue Dec 29, 11:00 AM", "sport": "College basketball", "teams": [["Virginia Cavaliers", 86.0, 83.08, "Clemson Tigers"], ["Clemson Tigers", 16.0, 12.78, "Virginia Cavaliers"]]}, {"t": 1798570800000, "when": "Tue Dec 29, 1:00 PM", "sport": "College football", "teams": [["South Carolina Gamecocks", 84.0, 82.48, "East Carolina Pirates"], ["East Carolina Pirates", 17.0, 14.19, "South Carolina Gamecocks"]]}, {"t": 1798583400000, "when": "Tue Dec 29, 4:30 PM", "sport": "College football", "teams": [["Clemson Tigers", 55.0, 54.73, "Oklahoma State Cowboys"], ["Oklahoma State Cowboys", 46.0, 44.46, "Clemson Tigers"]]}, {"t": 1798585200000, "when": "Tue Dec 29, 5:00 PM", "sport": "College basketball", "teams": [["Florida St Seminoles", 48.0, 47.63, "Syracuse Orange"], ["Syracuse Orange", 53.0, 52.22, "Florida St Seminoles"]]}, {"t": 1798596000000, "when": "Tue Dec 29, 8:00 PM", "sport": "College football", "teams": [["Oregon Ducks", 62.0, 61.76, "Houston Cougars"], ["Houston Cougars", 39.0, 37.34, "Oregon Ducks"]]}, {"t": 1798599600000, "when": "Tue Dec 29, 9:00 PM", "sport": "College basketball", "teams": [["UCLA Bruins", 82.0, 80.51, "San Diego St Aztecs"], ["San Diego St Aztecs", 20.0, 15.7, "UCLA Bruins"]]}, {"t": 1798648200000, "when": "Wed Dec 30, 10:30 AM", "sport": "College football", "teams": [["Louisville Cardinals", 26.0, 25.73, "Auburn Tigers"], ["Auburn Tigers", 75.0, 72.4, "Louisville Cardinals"]]}, {"t": 1798660800000, "when": "Wed Dec 30, 2:00 PM", "sport": "College football", "teams": [["Penn State Nittany Lions", 38.0, 36.68, "Kentucky Wildcats"], ["Kentucky Wildcats", 64.0, 61.69, "Penn State Nittany Lions"]]}].filter(g=>g.t>Date.now()); // hide games that have started
+let S={g:0,t:1,p:0,sp:"All",n:2,only:false,q:""};
+const SP=["All",...new Set(G.map(g=>g.sport))],N={good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news"};
+const fee=p=>7*(p/100)*(1-p/100),f1=n=>n.toFixed(1),c=n=>+n.toFixed(1);
+const judge=(p,f)=>{const e=f-p-fee(p);return{e,k:e>=6?"check":e>=1?"good":e>=-3?"fair":"bad"}};
+const cur=()=>G[S.g].teams[S.t-1],esc=s=>s.replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
+// Parlay: the best-priced pick from each game, using only bets rated Worth it.
+const all=G.flatMap((g,i)=>g.teams.map(([n,p,f],t)=>({g:i,t:t+1,p,...judge(p,f)}))).sort((a,b)=>b.e-a.e);
+const best=G.map((g,i)=>g.teams.map(([n,p,f],t)=>({g:i,t:t+1,n,p,f,...judge(p,f)})).sort((a,b)=>b.e-a.e)[0]).filter(b=>b.k=="good").sort((a,b)=>b.e-a.e);
+const parlay=()=>{const L=best.slice(0,S.n),m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100;return{L,p:m("p"),f:m("f")}};
+function drawPar(){if(best.length<2){$("size").innerHTML=$("pay").innerHTML="";$("legs").innerHTML=`<li>No parlay today.</li>`;$("pwhy").textContent="There aren't enough bets worth it right now, so we won't make one up.";return}
+ const{L,p,f}=parlay();
+ $("size").innerHTML=[2,3,4].filter(n=>n<=best.length).map(n=>`<button id="n${n}" data-n="${n}" aria-pressed="${n==S.n}" aria-label="${n} picks">${n}</button>`).join("");
+ $("legs").innerHTML=L.map(l=>`<li><span><b>${esc(l.n)}</b><br><span class="s">${G[l.g].sport}, ${G[l.g].when}</span></span><span class="r"><b>${c(l.p)}¢</b><br><span class="s">worth ${f1(l.f)}¢</span></span></li>`).join("");
+ $("pay").innerHTML=[["$10 could pay","$"+(1000/(p+fee(p))).toFixed(0)],["Chance it hits",Math.round(f)+"%"]].map(([a,b])=>`<div><span class="s">${a}</span><span class="big">${b}</span></div>`).join("");
+ $("pwhy").textContent=`All ${S.n} have to win. Expect it to lose about ${100-Math.round(f)} times out of 100. The real parlay price may be higher.`}
+function drawList(){const q=S.q.trim().toLowerCase();
+ $("list").innerHTML=G.map((g,i)=>{if(S.sp!="All"&&g.sport!=S.sp||q&&!g.teams.some(t=>t[0].toLowerCase().includes(q))||S.only&&!g.teams.some(([,p,f])=>judge(p,f).k=="good"))return"";
+ return`<div class="g"><p class="s">${g.sport}, ${g.when}</p>${g.teams.map(([n,p,f],j)=>{const k=judge(p,f).k;return`<button id="g${i}-${j+1}" data-g="${i}" data-t="${j+1}" aria-pressed="${i==S.g&&j+1==S.t}"><b>${esc(n)}</b><span class="m ${k}">${N[k]}</span><span class="p">${c(p)}¢</span></button>`}).join("")}</div>`}).join("")||`<p>No games match. Try another team or sport.</p>`}
+function draw(){
+ const[n,,f]=cur(),lo=Math.max(1,Math.min(Math.round(f)-15,Math.floor(S.p))),hi=Math.min(99,Math.max(Math.round(f)+15,Math.ceil(S.p))),{e,k}=judge(S.p,f),a=f1(Math.abs(e)),T=G[S.g].teams;
+ drawPar();$("v").dataset.k=k;
+ $("who").textContent=`${n} to beat ${cur()[3]}`;
+ $("num").innerHTML=`${c(S.p)}<sup>¢</sup>`;$("num").style.fontSize=String(c(S.p)).length>2?"clamp(72px,19vw,112px)":"";$("wth").textContent=f1(f)+"¢";$("fe").textContent=f1(fee(S.p))+"¢";$("big").textContent=N[k];
+ $("why").textContent=k=="check"?"That's so cheap that something may be wrong, like an injury. Look it up first.":k=="good"?`You'd pay about ${a}¢ less than it's worth, even after the fee.`:k=="fair"?(e>=0?"It's a hair cheap, but not enough to matter.":`No bargain. After the fee, you'd pay about ${a}¢ more than it's worth.`):`Skip it. After the fee, you'd pay about ${a}¢ more than it's worth.`;
+ const r=$("price");r.min=lo;r.max=hi;r.value=S.p;r.setAttribute("aria-valuetext",S.p+" cents");
+ $("fair").textContent=`Worth ${f1(f)}¢`;$("fair").style.left=`calc(17px + (100% - 34px)*${(f-lo)/(hi-lo)})`;$("lo").textContent=lo+"¢";$("hi").textContent=hi+"¢";
+ $("tabs").innerHTML=SP.map((x,i)=>`<button id="s${i}" data-s="${x}" aria-pressed="${x==S.sp}">${x}</button>`).join("");$("only").setAttribute("aria-pressed",S.only);
+ drawList();
+}
+const btn=e=>e.target.closest("button");
+$("price").oninput=e=>{S.p=+e.target.value;draw()};
+$("reset").onclick=()=>{S.p=cur()[1];draw()};
+$("size").onclick=e=>{const b=btn(e);if(b){S.n=+b.dataset.n;draw();$(b.id).focus()}};
+$("tabs").onclick=e=>{const b=btn(e);if(!b)return;const x=$("tabs").scrollLeft;S.sp=b.dataset.s;draw();$("tabs").scrollLeft=x;$(b.id).focus({preventScroll:true})};
+$("only").onclick=()=>{S.only=!S.only;draw()};$("q").oninput=e=>{S.q=e.target.value;drawList()};
+$("list").onclick=e=>{const b=btn(e);if(!b)return;S.g=+b.dataset.g;S.t=+b.dataset.t;S.p=cur()[1];draw();$(b.id).focus({preventScroll:true});$("tag").scrollIntoView()};
+if(G.length){const b=all.find(x=>x.k!="check")||all[0];S.g=b.g;S.t=b.t;S.p=b.p;draw()}
+else{document.querySelector(".two").innerHTML="<p class='rec'>No games to check right now. Try again closer to game time.</p>";$("games").hidden=true}
+}</script></body></html>
