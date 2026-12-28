@@ -7,7 +7,7 @@ Change your key:   python3 website.py newkey
 It only looks. It never places a bet. Everything is saved in a folder named GoodPrice in your
 home folder. Each run uses up to 8 of your 500 free monthly credits, so 1 or 2 runs a day is fine.
 """
-import csv, getpass, html, json, os, re, ssl, sys, unicodedata
+import csv, getpass, gzip, html, io, json, os, re, ssl, sys, unicodedata
 import urllib.error, urllib.parse, urllib.request, webbrowser
 from datetime import datetime, timedelta, timezone
 from itertools import permutations
@@ -275,6 +275,96 @@ def game_results(rows):
     return out
 
 
+# ---------- past scores for the "Why?" button (Data: SportsDataverse CC BY 4.0, and nflverse)
+SDV = "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
+NFL_NAMES = dict(x.split("=") for x in """ARI=Arizona Cardinals|ATL=Atlanta Falcons|BAL=Baltimore Ravens|BUF=Buffalo Bills|CAR=Carolina Panthers|CHI=Chicago Bears|CIN=Cincinnati Bengals|CLE=Cleveland Browns|DAL=Dallas Cowboys|DEN=Denver Broncos|DET=Detroit Lions|GB=Green Bay Packers|HOU=Houston Texans|IND=Indianapolis Colts|JAX=Jacksonville Jaguars|KC=Kansas City Chiefs|LA=Los Angeles Rams|LAC=Los Angeles Chargers|LV=Las Vegas Raiders|MIA=Miami Dolphins|MIN=Minnesota Vikings|NE=New England Patriots|NO=New Orleans Saints|NYG=New York Giants|NYJ=New York Jets|PHI=Philadelphia Eagles|PIT=Pittsburgh Steelers|SEA=Seattle Seahawks|SF=San Francisco 49ers|TB=Tampa Bay Buccaneers|TEN=Tennessee Titans|WAS=Washington Commanders""".split("|"))
+
+
+def score_files(sport):
+    y, m = NOW.year, NOW.month
+    fall, hoops = (y if m >= 8 else y - 1), (y + 1 if m >= 9 else y)
+    return {"NFL": ["https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"],
+            "NBA": [f"{SDV}espn_nba_schedules/nba_schedule_{hoops}.csv"],
+            "College football": [f"{SDV}cfb_schedules/cfb_schedules_{fall}.csv.gz", f"{SDV}cfb_schedules/cfb_schedules_{fall}.csv"],
+            "College basketball": [f"{SDV}espn_mens_college_basketball_schedules/mbb_schedule_{hoops}.csv",
+                                   f"{SDV}espn_mens_college_basketball_schedules/mbb_schedule_{hoops}.csv.gz"]}[sport]
+
+
+def full(name):
+    """One spelling for every source: 'San Diego St' and 'San Diego State', 'LA' and 'Los Angeles'."""
+    w = words(name)
+    if w[:1] == ["la"]: w = ["los", "angeles"] + w[1:]
+    return tuple("state" if x == "st" and i else x for i, x in enumerate(w))
+
+
+def past_scores(sport):
+    """Finished games this season: (when, home name, away name, home score, away score)."""
+    raw = None
+    for url in score_files(sport):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "worth-it/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as f: raw = f.read()
+            break
+        except (OSError, ValueError): continue
+    if not raw: print(f"Past scores: none for {sport}"); return []
+    if raw[:2] == b"\x1f\x8b": raw = gzip.decompress(raw)
+    out, first = [], NOW - timedelta(days=240)
+    def pick(row, *names): return next((row[n] for n in names if row.get(n) not in (None, "", "NA")), None)
+    for row in csv.DictReader(io.StringIO(raw.decode("utf-8", "replace"))):
+        try:
+            hs = int(float(pick(row, "home_score", "home_points"))); as_ = int(float(pick(row, "away_score", "away_points")))
+            day = pick(row, "gameday", "game_date_time", "date", "start_date", "game_date").replace(" ", "T")
+            t = datetime.fromisoformat(day.replace("Z", "+00:00"))
+            if len(day) <= 10: t = t.replace(hour=13)
+            t = t if t.tzinfo else t.replace(tzinfo=ET if sport == "NFL" else timezone.utc)
+        except (TypeError, ValueError, AttributeError): continue
+        if hs + as_ == 0 or not first < t < NOW - timedelta(hours=3): continue
+        if str(row.get("season_type", "2")) in ("1", "PRE", "preseason"): continue
+        if str(row.get("status_type_completed", "true")).lower() == "false": continue
+        h = pick(row, "home_display_name", "home_team_display_name", "home_team", "home_name")
+        a = pick(row, "away_display_name", "away_team_display_name", "away_team", "away_name")
+        if not h or not a: continue
+        if sport == "NFL": h, a = NFL_NAMES.get(h, h), NFL_NAMES.get(a, a)
+        out.append((t, h, a, hs, as_))
+    print(f"Past scores: {len(out)} {sport} games")
+    return sorted(out, key=lambda x: x[0])
+
+
+def team_facts(games, name, start):
+    """Last 5 games, record, average total points and days off for one team."""
+    keys = {full(n) for g in games for n in g[1:3]}
+    me, best = full(name), None
+    for k in keys:
+        if me[:len(k)] == k and (best is None or len(k) > len(best)): best = k
+    if best is None: return None
+    mine = [g for g in games if best in (full(g[1]), full(g[2])) and g[0] < start]
+    if len(mine) < 3: return None
+    rows = []
+    for t, h, a, hs, as_ in reversed(mine[-10:]):
+        home = full(h) == best
+        rows.append([t.astimezone(ET).strftime("%b %d").replace(" 0", " "), a if home else h, hs if home else as_, as_ if home else hs, int(home)])
+    n = len(rows)
+    return dict(l=rows[:5], w=sum(x[2] > x[3] for x in rows), n=n, tot=round(sum(x[2] + x[3] for x in rows) / n, 1),
+                f=round(sum(x[2] for x in rows) / n, 1), a=round(sum(x[3] for x in rows) / n, 1),
+                rest=max(0, (start.astimezone(ET).date() - mine[-1][0].astimezone(ET).date()).days - 1), key=best)
+
+
+def add_why(games):
+    cache = {}
+    for g in games:
+        if g["sport"] not in cache:
+            try: cache[g["sport"]] = past_scores(g["sport"])
+            except Exception as e: print(f"Past scores failed for {g['sport']}: {type(e).__name__}"); cache[g["sport"]] = []
+        A, B = g["teams"][0][0], g["teams"][0][3]
+        start = datetime.fromtimestamp(g["t"] / 1000, timezone.utc)
+        x, y = team_facts(cache[g["sport"]], A, start), team_facts(cache[g["sport"]], B, start)
+        if not x or not y: continue
+        met = [z for z in cache[g["sport"]] if {full(z[1]), full(z[2])} == {x["key"], y["key"]}]
+        x["beat"] = sum((z[3] > z[4]) == (full(z[1]) == x["key"]) for z in met); y["beat"] = len(met) - x["beat"]
+        for v in (x, y): del v["key"]
+        g["why"] = [x, y]
+
+
 def payout(legs):
     """What $10 would pay if every leg wins, using the prices when it was picked."""
     p = 100.0
@@ -291,6 +381,7 @@ def report(rows, log, notes, left, book, results):
                              dict(t=int(r["start"].timestamp() * 1000), when=clock(r["start"]), sport=r["sport"], teams=[]))
         g["teams"].append([r["team"], round(r["price"], 2), round(r["worth"], 2), r["opponent"], r["ticker"]])
     data = [games[k] for k in sorted(games)]
+    add_why(data)
     done = [p for p in log if p["result"] in ("won", "lost")]
     won = sum(p["result"] == "won" for p in done)
     net = 100 * won - sum(float(p["price"]) + float(p["fee"]) for p in done)
@@ -398,6 +489,11 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 .old li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:10px 0}
 #bar{position:sticky;bottom:0;background:var(--ink);color:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));z-index:2}#bar .w{display:flex;justify-content:space-between;align-items:center;gap:12px;line-height:1.25}#bar button{background:var(--y);color:var(--ink);border:0;flex:none}
 .x{min-height:44px;width:44px;padding:0;font-size:20px;line-height:1;border-color:var(--line);flex:none}@media(max-width:640px){.sty{grid-template-columns:1fr 1fr}}.act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.act button:only-child{grid-column:1/-1}.act .m{background:var(--ink);color:#fff}
+.whyb{margin:0 14px 16px;width:calc(100% - 28px)}.why{margin:0 14px 16px;border-top:2px dashed var(--line);padding-top:14px}.why .two{padding:0;margin-top:10px}.why h4{margin:0;font-size:18px}
+.why li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:16px}.why li b{flex:none}.case{background:var(--paper);border:2px solid var(--line);border-radius:12px;padding:12px 14px}.case p{margin-top:6px}
+.w1{color:#0b6b2d}.l1{color:var(--red)}
+.sim{margin-top:14px;border:2px solid var(--ink);border-radius:14px;padding:14px;background:var(--paper)}.dots{display:grid;grid-template-columns:repeat(20,1fr);gap:4px;margin:10px 0}.dots i{aspect-ratio:1;border-radius:50%;background:var(--line)}.dots .h{background:var(--red)}.dots .n{background:var(--ink)}
+.sim .big{font-size:30px}.run{width:100%;margin-top:14px;background:var(--red);border-color:var(--red);color:#fff;min-height:54px;font-size:19px}
 .note{background:var(--y);border-radius:10px;padding:10px 14px;margin-top:12px}.worst{color:var(--red);font-weight:700}
 </style></head><body>
 <header><div class="w"><span class="logo">Worth It?</span><h1>Is that bet a good deal?</h1><p>Tap a game. We'll tell you if the price is worth it. <b>Checked @@TIME@@.</b></p>
@@ -420,7 +516,7 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 <details><summary>How fresh are the prices?</summary><p>Last checked @@TIME@@, and they update about twice a day. Look at Kalshi for today's price, then use the − and + buttons to match it.</p></details>
 <details><summary>Why can't I find my game?</summary>@@NOTES@@</details></section></main>
 <div id="bar" hidden><div class="w"><span id="bart"></span><button id="barb">See it</button></div></div>
-<footer><div class="w"><p><b>Free test, not betting advice.</b> 21+. Nothing here is a promise. Most parlays lose. If betting stops being fun, call 1-800-GAMBLER.</p></div></footer>
+<footer><div class="w"><p><b>Free test, not betting advice.</b> 21+. Nothing here is a promise. Most parlays lose. If betting stops being fun, call 1-800-GAMBLER.</p><p class="s" style="margin-top:8px;color:inherit">Past scores: <a href="https://github.com/sportsdataverse/sportsdataverse-data">SportsDataverse</a> (CC BY 4.0) and <a href="https://github.com/nflverse/nfldata">nflverse</a>.</p></div></footer>
 <script>{
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
 // each team: [name, Kalshi price, what it's worth, opponent] in cents. Games that have started are hidden.
@@ -454,13 +550,26 @@ function team(i,j){const[n,p0,f]=G[i].teams[j],p=S.px[i+"-"+j]??p0,k=kind(edge(p
  <p class="s hint">${p==p0?"Price changed? Tap − or +":`<button class="lnk" data-i="${i}" data-j="${j}" data-d="0">Back to ${c(p0)}¢</button>`}</p>
  <div class="v ${k}" aria-live="polite"><p class="big">${N[k]}</p><p>${WHY[k]}</p></div>
  <ul><li>Chance to win<b>about ${Math.round(f)}%</b></li><li>$${S.bet} bet pays<b>${usd(pays(p))} if they win</b></li><li>Good deal at<b>${t?t+"¢ or less":"no price"}</b></li></ul><button class="add ${cart.some(l=>l.k==G[i].teams[j][4])?"in":""}" id="a${i}-${j}" data-a="${i}-${j}">${cart.some(l=>l.k==G[i].teams[j][4])?"In your parlay. Tap to remove":"Add to my parlay"}</button></div>`}
+const wl=(v)=>`Won ${v.w} of their last ${v.n}`;
+function cases(g){const[x,y]=g.why,A=g.teams[0][0],B=g.teams[0][3],me=(a,b,o)=>{const L=[];
+  if(a.w>b.w)L.push(`${wl(a)}. The other team won ${b.w} of ${b.n}.`);
+  const da=a.f-a.a,db=b.f-b.a;if(da>db+1)L.push(da>0?`Outscoring teams by ${da.toFixed(1)} a game lately.`:`Losing by less lately: ${(-da).toFixed(1)} a game, compared to ${(-db).toFixed(1)}.`);
+  if(a.beat>b.beat)L.push(`Beat them ${a.beat==1?"once":a.beat+" times"} already this season.`);
+  if(a.rest>=b.rest+1)L.push(`More rest: ${a.rest} days off, compared to ${b.rest}.`);
+  return L.length?L:["Not much in the recent scores points their way."]};
+ return[[A,me(x,y)],[B,me(y,x)]]}
+function why(g){const row=([d,o,u,t])=>`<li><span>${d}, ${esc(o)}</span><b class="${u>t?"w1":"l1"}">${u>t?"Won":u<t?"Lost":"Tied"} ${u}-${t}</b></li>`;
+ const names=[g.teams[0][0],g.teams[0][3]],k=Math.max(...g.teams.map(([,p,f])=>edge(p,f)));
+ return`<div class="why"><div class="two">${g.why.map((v,i)=>`<div><h4>${esc(names[i])}</h4><p class="s">${wl(v)}</p><ul>${v.l.map(row).join("")}</ul><p class="s">Their last ${v.n} games averaged <b>${v.tot}</b> total points.</p></div>`).join("")}</div>
+ <div class="two" style="margin-top:14px">${cases(g).map(([n,L])=>`<div class="case"><h4>Case for ${esc(n)}</h4>${L.map(x=>`<p>${x}</p>`).join("")}</div>`).join("")}</div>
+ <p style="margin-top:12px"><b>Bottom line:</b> everyone can see these scores, so they're already in the price. ${k>=6?"The price looks weirdly cheap, so check the news.":k>=1?"One side still looks like a good deal.":"Neither side is a good deal right now."}</p></div>`}
 function list(){const q=S.q.trim().toLowerCase();
  let L=G.map((g,i)=>i).filter(i=>(S.sport=="All"||G[i].sport==S.sport)&&(!q||G[i].teams.some(t=>(t[0]+" "+t[3]).toLowerCase().includes(q)))&&(S.show!="good"||G[i].teams.some(([,p,f])=>kind(edge(p,f))=="good")));
  if(S.show=="all")L.sort(byBig);
  if(S.show=="best")L.sort((a,b)=>top(G[b])-top(G[a]));
  const O=OLD.filter(g=>(S.sport=="All"||g.sport==S.sport)&&(!q||g.names.join(" ").toLowerCase().includes(q)));
  const card=i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f))=="good");
-  return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>`:""}</div>`};
+  return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>${g.why?`<button class="whyb" id="w${i}" data-w="${i}" aria-expanded="${S.why==i}">${S.why==i?"Hide past scores":"Why? See past scores"}</button>${S.why==i?why(g):""}`:""}`:""}</div>`};
  const sec=(d,name)=>{const A=L.filter(i=>day(G[i])==d);if(!A.length)return"";const all=d<2||S.later||A.length==L.length||q;
   return`<h3 class="sec">${name}</h3>${all?A.map(card).join(""):`<button class="more" data-l="1">Show ${A.length} more ${A.length==1?"game":"games"}</button>`}`};
  $("list").innerHTML=((S.show=="best"?L.map(card).join(""):sec(0,"Today")+sec(1,"Tomorrow")+sec(2,"Later"))
@@ -469,6 +578,29 @@ function near(){const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:e
  $("near").innerHTML=L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e)=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e)}">${N[kind(e)]}</span></button>`).join("")||`<p style="padding:14px 16px">No games to check right now.</p>`}
 const val=l=>l.f/(l.p+fee(l.p)),stats=L=>{const m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100,p=m("p"),f=m("f"),win=pays(p);return{f,win,back:win*f/100}};
 const pct=f=>(f<0.1?"under 0.1":f<10?f.toFixed(1):Math.round(f))+"%",few=n=>n+(n==1?" pick":" picks");
+const runBtn=`<button class="run" data-x="run">Run it 100 times</button><div id="sim"></div>`;
+let simT=0,SIM=null;
+const legsNow=()=>S.st=="Mine"?cart.map(l=>({n:l.n,p:l.p,f:l.f})):PAR[S.st].legs.slice(0,Math.max(2,Math.min(PAR[S.st].legs.length,S.n))).map(l=>({n:l[0],p:l[1],f:l[2]}));
+function run(){cancelAnimationFrame(simT);const L=legsNow(),{f,win}=stats(L),R=Array.from({length:100},()=>Math.random()*100<f);
+ SIM={L,f,win,R,bet:S.bet,hits:R.filter(Boolean).length};const calm=matchMedia("(prefers-reduced-motion:reduce)").matches,T=calm?1:3200;
+ $("sim").innerHTML=`<div class="sim"><p class="big" id="sh">0 hits</p><p id="sm"></p><div class="dots">${"<i></i>".repeat(100)}</div><div id="se" aria-live="polite"></div></div>`;
+ const D=$("sim").querySelectorAll("i"),t0=performance.now();let done=0,h=0;$("sim").scrollIntoView({block:"nearest"});
+ const step=t=>{if(!$("sh"))return;const n=Math.min(100,Math.ceil((t-t0)/T*100));for(;done<n;done++){if(R[done])h++;D[done].className=R[done]?"h":"n"}
+  $("sh").textContent=`${h} ${h==1?"hit":"hits"} out of ${done}`;$("sm").textContent=`Bet ${usd(S.bet*done)}. Got back ${usd(h*win)}.`;
+  if(done<100){simT=requestAnimationFrame(step);return}
+  const net=h*win-SIM.bet*100;SIM.net=net;
+  $("se").innerHTML=`<p><b>${mood(SIM)}</b> You're ${net>=0?"up":"down"} ${usd(Math.abs(net))}.</p><p class="s" style="margin-top:4px">It's random, so every run is different. In the long run it hits about ${pct(f)} of the time.</p><div class="act"><button data-x="run">Run it again</button><button data-x="pic">Share a picture</button></div>`};
+ simT=requestAnimationFrame(step)}
+const mood=({hits,net,bet})=>!hits?"Never hit. Not once.":net<-bet*30?"Your parlay is cooked.":net<0?"Close, but the odds got you.":net<bet*40?"You got a little lucky.":"You got really lucky.";
+async function pic(b){const c=document.createElement("canvas");c.width=1080;c.height=1350;const x=c.getContext("2d"),F=(w,z)=>x.font=`${w} ${z}px Archivo, system-ui, sans-serif`;await document.fonts?.ready;
+ x.fillStyle="#ffd91a";x.fillRect(0,0,1080,1350);x.save();x.translate(70,60);x.rotate(-.035);x.fillStyle="#d6001c";x.beginPath();x.roundRect(0,20,360,96,20);x.fill();x.fillStyle="#fff";F(900,58);x.fillText("Worth It?",34,88);x.restore();
+ x.fillStyle="#17130a";F(900,92);x.fillText(`Hit ${SIM.hits} out of 100`,70,290);F(700,44);x.fillText(mood(SIM),70,356);
+ for(let i=0;i<100;i++){x.fillStyle=SIM.R[i]?"#d6001c":"#17130a";x.beginPath();x.arc(94+(i%20)*47,430+Math.floor(i/20)*47,18,0,7);x.fill()}
+ x.fillStyle="#17130a";F(700,40);x.fillText(`Bet ${usd(SIM.bet*100)}. Got back ${usd(SIM.hits*SIM.win)}.`,70,712);
+ x.fillStyle="#fff";const n=Math.min(SIM.L.length,6),extra=SIM.L.length-n,H=(n+(extra?1:0))*58+44;x.beginPath();x.roundRect(60,750,960,H,28);x.fill();x.fillStyle="#17130a";
+ SIM.L.slice(0,n).forEach((l,i)=>{F(700,38);x.fillText(l.n,96,812+i*58,760);x.textAlign="right";x.fillText(Math.round(l.f)+"%",984,812+i*58);x.textAlign="left"});if(extra){F(500,34);x.fillText(`and ${extra} more`,96,812+n*58)}
+ F(700,34);x.fillText(location.host+location.pathname.replace(/\/$/,""),70,1262,940);F(500,27);x.fillText("Just a simulation. 21+. Not betting advice.",70,1306);
+ c.toBlob(async B=>{const f=new File([B],"worth-it.png",{type:"image/png"});try{if(navigator.canShare?.({files:[f]}))return await navigator.share({files:[f]});const a=document.createElement("a");a.href=URL.createObjectURL(B);a.download="worth-it.png";a.click();b.textContent="Saved to downloads"}catch(e){if(e.name!="AbortError")b.textContent="Couldn't share. Try a screenshot"}},"image/png")}
 function sums(L){const{f,win,back}=stats(L),good=back>=S.bet*1.02;return`<div class="nums"><div><span class="s">Chance they all win</span><span class="big">${pct(f)}</span></div><div><span class="s">$${S.bet} could pay</span><span class="big">${usd(win)}</span></div></div>
  <p><span class="chip ${good?"good":"bad"}">${good?"Worth it":"Just for fun"}</span> ${good?"The price is good, but it can still lose.":`Not a good deal. On average, $${S.bet} gets back about ${usd(back)}.`}</p>`}
 const betBox=()=>`<label>Your bet<select id="bet2">${bets()}</select></label>`;
@@ -477,7 +609,7 @@ function mine(){
  const open=cart.filter(l=>!RES[l.k]&&l.t>Date.now()),worst=open.length>1&&cart.length>2?open.slice().sort((a,b)=>val(a)-val(b))[0]:null,R=cart.map(l=>RES[l.k]);
  const over=R.includes("lost")?"This one missed. One of your picks lost.":R.every(x=>x=="won")?"It hit! Every pick won.":"";
  return`<div class="f">${betBox()}</div><div class="rec"><ul>${cart.map((l,i)=>`<li><span><b>${esc(l.n)}</b> to win<br><span class="s">${esc(l.sp)}, ${esc(l.w)}${RES[l.k]?"":l.t<=Date.now()?", started":`, ${c(l.p)}¢, ${Math.round(l.f)}% chance`}</span>${l==worst?`<br><span class="worst">Worst price in your parlay</span>`:""}</span>${RES[l.k]?`<b>${{won:"Won",lost:"Lost"}[RES[l.k]]||"No result"}</b>`:`<button class="x" data-r="${i}" aria-label="Remove ${esc(l.n)}">×</button>`}</li>`).join("")}</ul>
- ${over?`<p class="note"><b>${over}</b></p>`:cart.length<2?`<p style="padding-top:12px">Add at least one more team to make it a parlay.</p>`:sums(cart)}
+ ${over?`<p class="note"><b>${over}</b></p>`:cart.length<2?`<p style="padding-top:12px">Add at least one more team to make it a parlay.</p>`:sums(cart)+runBtn}
  ${S.msg?`<p class="note" role="status">${S.msg} <button class="lnk" data-x="undo">Undo</button></p>`:""}
  <div class="act">${worst&&!over?`<button class="m" data-x="fix">Fix my parlay</button>`:""}${over?"":`<button data-x="games">Add more</button>`}${cart.length>1&&!over?`<button data-x="share">Share</button>`:""}<button data-x="clear">Start over</button></div><p class="s" style="margin-top:10px">Saved on this device. Real Kalshi prices may be different.</p></div>`}
 function par(){$("sty").innerHTML=Object.entries(STY).map(([k,d],i)=>`<button id="y${i}" data-y="${k}" aria-pressed="${k==S.st}">${k=="Mine"?`My parlay${cart.length?` (${cart.length})`:""}`:k}<small>${d}</small></button>`).join("");
@@ -486,7 +618,7 @@ function par(){$("sty").innerHTML=Object.entries(STY).map(([k,d],i)=>`<button id
  const M=P.legs.length,n=Math.max(2,Math.min(M,S.n)),L=P.legs.slice(0,n);
  $("par").innerHTML=`<div class="f"><label>How many picks?<select id="n">${Array.from({length:M-1},(_,i)=>`<option value="${i+2}"${i+2==n?" selected":""}>${i+2} picks</option>`).join("")}</select></label>${betBox()}</div>
  <div class="rec"><ul>${L.map(l=>`<li><span><b>${esc(l[0])}</b> to win<br><span class="s">${esc(l[3])}, ${l[4]}</span></span><span class="r">${l[5]?`<b>${l[5]}</b>`:`<b>${Math.round(l[2])}%</b><br><span class="s">chance</span>`}</span></li>`).join("")}</ul>
- ${sums(L.map(l=>({p:l[1],f:l[2]})))}<div class="act"><button data-x="share">Share</button></div><p class="s" style="margin-top:10px">Picked ${P.made}. The real price may be different.</p></div>`}
+ ${sums(L.map(l=>({p:l[1],f:l[2]})))}${runBtn}<div class="act"><button data-x="share">Share</button></div><p class="s" style="margin-top:10px">Picked ${P.made}. The real price may be different.</p></div>`}
 function bar(){const v=location.hash=="#parlays"&&S.st=="Mine";$("bar").hidden=!cart.length||v;if(!cart.length)return;
  if(cart.some(l=>RES[l.k]=="lost")||cart.every(l=>RES[l.k])){$("bart").innerHTML="<b>Your parlay is done.</b><br>See how it went";return}
  const{f,win}=stats(cart);$("bart").innerHTML=`<b>${few(cart.length)}</b>${cart.length>1?`, ${pct(f)} chance<br>$${S.bet} could pay ${usd(win)}`:"<br>Add another to make a parlay"}`}
@@ -495,8 +627,7 @@ function toggle(i,j){const g=G[i],[n,p,f,o,k]=g.teams[j],at=cart.findIndex(l=>l.
  if(at>=0){cart.splice(at,1);return changed()}
  const other=cart.findIndex(l=>g.teams.some(t=>t[4]==l.k)||l.n==o&&l.t==g.t),pick={k,n,o,sp:g.sport,w:g.when,t:g.t,p,f};
  if(other>=0)cart[other]=pick;else if(cart.length>=10){$("a"+i+"-"+j).textContent="10 is the most you can add";return}else cart.push(pick);changed()}
-async function share(b){const L=S.st=="Mine"?cart.map(l=>({n:l.n,p:l.p,f:l.f})):PAR[S.st].legs.slice(0,Math.max(2,Math.min(PAR[S.st].legs.length,S.n))).map(l=>({n:l[0],p:l[1],f:l[2]}));
- const{f,win}=stats(L),url=location.origin+location.pathname,text=`My ${L.length}-pick parlay: ${L.map(l=>l.n).join(", ")}. About ${pct(f)} chance to hit, $${S.bet} could pay ${usd(win)}. Check yours:`;
+async function share(b){const L=legsNow(),{f,win}=stats(L),url=location.origin+location.pathname,text=`My ${L.length}-pick parlay: ${L.map(l=>l.n).join(", ")}. About ${pct(f)} chance to hit, $${S.bet} could pay ${usd(win)}. Check yours:`;
  try{if(navigator.share)await navigator.share({text,url});else{await navigator.clipboard.writeText(text+" "+url);b.textContent="Copied. Paste it in a text"}}catch(e){if(e.name!="AbortError")b.textContent="Couldn't share. Try a screenshot"}}
 const bets=()=>[...new Set([5,10,20,50,100,S.bet])].sort((a,b)=>a-b).map(b=>`<option value="${b}"${b==S.bet?" selected":""}>$${b}</option>`).join("");
 function setBet(v){S.bet=+v;try{localStorage.setItem("bet",v)}catch{}$("bet").innerHTML=bets();list();par();bar()}
@@ -507,6 +638,7 @@ $("sport").onchange=e=>{S.sport=e.target.value;S.open=-1;list()};$("show").oncha
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b){history.replaceState(null,"","#"+b.dataset.v);tab()}};
 $("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,j,d,a}=b.dataset;
  if(b.dataset.l){S.later=true;list();return}
+ if(b.dataset.w){S.why=S.why==+b.dataset.w?-1:+b.dataset.w;list();$("w"+b.dataset.w).focus({preventScroll:true});return}
  if(a){toggle(...a.split("-").map(Number));$("a"+a)?.focus({preventScroll:true});return}
  if(o!=null){const was=b.getBoundingClientRect().top;S.open=S.open==+o?-1:+o;list();const n=$("o"+o);scrollBy(0,n.getBoundingClientRect().top-was);n.focus({preventScroll:true});return}
  const k=i+"-"+j,p=S.px[k]??G[i].teams[j][1];if(d=="0")delete S.px[k];else S.px[k]=Math.max(1,Math.min(99,(+d>0?Math.floor(p):Math.ceil(p))+ +d));list();$(b.id||"d"+k).focus({preventScroll:true})};
@@ -515,7 +647,7 @@ $("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="A
 $("barb").onclick=()=>{S.st="Mine";S.msg="";par();go("parlays")};
 $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=b.dataset;
  if(r!=null){S.undo=cart.slice();S.msg=`Took out ${esc(cart[r].n)}.`;cart.splice(+r,1);if(!cart.length)S.msg="";return changed()}
- if(x=="games")go("games");else if(x=="share")share(b);else if(x=="undo"){cart=S.undo;S.msg="";changed()}
+ if(x=="games")go("games");else if(x=="share")share(b);else if(x=="run")run();else if(x=="pic")pic(b);else if(x=="undo"){cart=S.undo;S.msg="";changed()}
  else if(x=="clear"){cart=[];S.msg="";changed()}
  else if(x=="fix"){const w=cart.filter(l=>!RES[l.k]&&l.t>Date.now()).sort((a,b)=>val(a)-val(b))[0],a=stats(cart);S.undo=cart.slice();cart=cart.filter(l=>l!=w);const z=stats(cart);
   S.msg=`Took out ${esc(w.n)}. Your chance went from ${pct(a.f)} to ${pct(z.f)}, and the payout went from ${usd(a.win)} to ${usd(z.win)}.`;changed()}};
