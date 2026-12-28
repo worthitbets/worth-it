@@ -471,6 +471,42 @@ def signup_url():
     return u if re.fullmatch(r"https://[^\s\"'<>]+", u) else ""
 
 
+def signup_box():
+    """The Google Form's email box number, so people can sign up without leaving the site. Empty if it can't be found."""
+    f, url = HOME / "signup.json", signup_url()
+    if "docs.google.com/forms/" not in url: return ""
+    try: old = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): old = {}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as x: page = x.read().decode("utf-8", "replace")
+        data = json.loads(re.search(r"FB_PUBLIC_LOAD_DATA_\s*=\s*(.*?);\s*</script>", page, re.S)[1])
+        box = next(str(q[4][0][0]) for q in data[1][1] if q[3] == 0 and q[4])
+    except (OSError, ValueError, TypeError, IndexError, KeyError, StopIteration):
+        print("Sign-up form: couldn't read it this time")
+        return old.get("box", "") if old.get("url") == url else ""
+    if not box.isdigit(): return ""
+    f.write_text(json.dumps(dict(url=url, box=box)), encoding="utf-8")
+    print("Sign-up form: connected")
+    return box
+
+
+def signup_html():
+    url, e = signup_url(), html.escape
+    if not url: return ""
+    box = signup_box()
+    if not box:
+        return (f'<section class="pro"><h2>Worth It? Pro is coming</h2><p>Price alerts and more live games. Want in early?</p>'
+                f'<a class="go" href="{e(url)}">Get on the list</a></section>')
+    post = e(url.split("?")[0].replace("/viewform", "/formResponse"))
+    return (f'<dialog id="join" aria-labelledby="jh"><h2 id="jh" tabindex="-1" autofocus>Enter your email to see the games</h2>'
+            f'<p id="jp">It\'s free. We\'ll also tell you when Worth It? Pro is ready.</p>'
+            f'<form id="jf" data-post="{post}" data-box="entry.{box}"><label for="je">Your email</label>'
+            f'<input id="je" type="email" autocomplete="email" inputmode="email" placeholder="you@email.com" maxlength="200" required>'
+            f'<button class="go" id="js">Show me the games</button></form><p class="s" id="jm" role="status"></p>'
+            f'<button class="skip" id="jn" hidden>Go to the games anyway</button>'
+            f'<p class="s">21+ only. We only email about Worth It? and never sell your email. Ask to be removed anytime.</p></dialog>')
+
+
 def live_calls():
     """Save every live Worth it call and grade it, so live has a real record too."""
     f = HOME / "live_calls.json"
@@ -542,8 +578,7 @@ def report(rows, log, notes, left, book, results):
         "@@PAR@@": esc_js(show),
         "@@HITS@@": record,
         "@@LIVE@@": esc_js(live_url()),
-        "@@SIGNUP@@": (f'<section class="pro"><h2>Worth It? Pro is coming</h2><p>Price alerts and more live games. Want in early?</p>'
-                       f'<a class="go" href="{e(signup_url())}">Get on the list</a></section>' if signup_url() else ""),
+        "@@SIGNUP@@": signup_html(),
         "@@RES@@": esc_js(results),
         "@@STARTED@@": esc_js(STARTED),
         "@@TIME@@": clock(NOW) + NOW.astimezone().strftime(" %Z"),
@@ -632,7 +667,11 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 #live{margin-bottom:30px}.lv{background:#fff;border:2px solid var(--ink);border-radius:16px;margin-top:12px;overflow:hidden}.lv .hd{display:flex;justify-content:space-between;gap:10px;padding:12px 16px 4px;font-size:15px;color:var(--soft)}
 .lv .tm{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 16px;border-top:2px dashed var(--line)}.lv .tm b{font-size:19px;line-height:1.2;display:block}.lv .sc{font-size:28px;font-weight:900}.lv .news{background:var(--y);padding:10px 16px;font-weight:700}
 .wait{background:#fff;border:2px solid var(--ink)}.dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--red);margin-right:8px}
-.pro{background:var(--ink);color:#fff;border-radius:16px;padding:22px;margin-top:34px}.pro p{margin:8px 0 14px}.go{display:inline-block;background:var(--y);color:var(--ink);font-weight:800;padding:12px 20px;border-radius:10px;text-decoration:none}
+.pro{background:var(--ink);color:#fff;border-radius:16px;padding:22px;margin-top:34px}.pro p{margin:8px 0 14px}.go{display:inline-block;background:var(--y);color:var(--ink);font-weight:800;padding:12px 20px;border-radius:10px;text-decoration:none}button.go{border:0;font:inherit;font-weight:800;cursor:pointer}
+#join{width:min(420px,calc(100vw - 32px));margin:auto;border:2px solid var(--ink);border-radius:20px;padding:28px 22px 20px;background:#fff;color:var(--ink)}#join::backdrop{background:rgba(23,18,10,.6)}
+#join h2{outline:0;margin:0 0 8px}
+#jf{margin-top:16px}#jf label{display:block;font-weight:700;margin-bottom:6px}#jf input{width:100%;font:inherit;font-size:17px;padding:14px;border:2px solid var(--ink);border-radius:12px;background:#fff;color:var(--ink)}#jf .go{width:100%;margin-top:10px;padding:15px;font-size:18px}
+#join .skip{display:block;width:100%;min-height:44px;border:0;background:none;font:inherit;text-decoration:underline;cursor:pointer;margin:6px 0;color:var(--ink)}#jm{font-weight:700}#jm:empty{display:none}
 .whyb{margin:0 14px 16px;width:calc(100% - 28px)}.why{margin:0 14px 16px;border-top:2px dashed var(--line);padding-top:14px}.why .two{padding:0;margin-top:10px}.why h4{margin:0;font-size:18px}
 .why li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:16px}.why li b{flex:none}.case{background:var(--paper);border:2px solid var(--line);border-radius:12px;padding:12px 14px}.case p{margin-top:6px}
 .w1{color:#0b6b2d}.l1{color:var(--red)}
@@ -803,6 +842,16 @@ $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=
   S.msg=`Took out ${esc(w.n)}. Your chance went from ${pct(a.f)} to ${pct(z.f)}, and the payout went from ${usd(a.win)} to ${usd(z.win)}.`;changed()}};
 $("par").onchange=e=>{const id=e.target.id;if(id=="n"){S.n=+e.target.value;par()}else setBet(e.target.value);$(id).focus()};
 addEventListener("hashchange",tab);$("bet").innerHTML=bets();S.open=G.map((g,i)=>i).sort(byBig)[0]??-1;near();list();par();tab();
+// email sign-up, saved straight into the Google Form
+const J=$("join");if(J){
+ let ok=false;try{ok=localStorage.getItem("join")=="yes"}catch{}
+ const enter=()=>{ok=true;J.close()};if(!ok)J.showModal();
+ J.addEventListener("cancel",e=>{if(!ok)e.preventDefault()});J.addEventListener("close",()=>{if(!ok)J.showModal()});
+ $("jn").onclick=enter;
+ $("jf").onsubmit=async e=>{e.preventDefault();const b=$("js"),m=$("jm"),F=$("jf");b.disabled=true;b.textContent="One second";m.textContent="";
+  try{await fetch(F.dataset.post,{method:"POST",mode:"no-cors",body:new URLSearchParams({[F.dataset.box]:$("je").value.trim()})});
+   try{localStorage.setItem("join","yes")}catch{}enter()}
+  catch{m.textContent="That didn't send. Try again, or go ahead without it.";$("jn").hidden=false;b.disabled=false;b.textContent="Try again"}}}
 // live games, straight from the live server
 const LN={wait:"Wait",good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news",none:"No price"};
 const ago=t=>{const s=Math.max(0,Math.round((Date.now()-t)/1e3));return s<90?s+" seconds ago":Math.round(s/60)+" minutes ago"};
