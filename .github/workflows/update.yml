@@ -1,0 +1,39 @@
+name: Update website
+on:
+  schedule:
+    - cron: "23 17 * * *"
+    - cron: "23 23 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: website
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check prices
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          GOODPRICE_HOME: site
+          TZ: America/Chicago
+        run: |
+          test -n "$ODDS_API_KEY" || { echo "The ODDS_API_KEY secret is missing"; exit 1; }
+          python3 website.py
+      - name: Save the scoreboard
+        run: |
+          git config user.name "worth-it-bot"
+          git config user.email "worth-it-bot@users.noreply.github.com"
+          git add site
+          git diff --cached --quiet || git commit -m "Update prices"
+          git push
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
