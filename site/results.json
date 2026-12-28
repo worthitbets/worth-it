@@ -113,5 +113,10 @@
   "start": "2026-12-29T00:40:00+00:00",
   "other": "KXNBAGAME-26DEC28NOPTOR-NOP",
   "r": ""
+ },
+ "KXNBAGAME-26DEC28CLEBOS-BOS": {
+  "start": "2026-12-29T01:10:00+00:00",
+  "other": "KXNBAGAME-26DEC28CLEBOS-CLE",
+  "r": ""
  }
 }
