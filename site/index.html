@@ -1,139 +1,105 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Worth It?</title>
+<meta name="description" content="Tap a game and see if the Kalshi price is a good deal.">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--y:#ffd91a;--ink:#17130a;--red:#d6001c;--paper:#fffdf6;--soft:#5e5747;--line:#ded7c2}
-*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:16px}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
-.w{max-width:1120px;margin:auto;padding-inline:max(16px,4vw)}
-h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
-h1,h2,.big{font-weight:900;font-stretch:115%;line-height:1;letter-spacing:-.02em}h2{font-size:clamp(28px,6vw,42px)}
-button{font:inherit;color:inherit;cursor:pointer;min-height:44px;border-radius:10px;border:2px solid var(--ink);background:none;padding:0 16px;font-weight:700}
-button.k{background:var(--ink);color:#fff}button:active{transform:translateY(1px)}
-:focus-visible{outline:3px solid #0a5cff;outline-offset:2px}.s{font-size:14px;color:var(--soft)}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+:root{color-scheme:light;--y:#ffd91a;--ink:#17130a;--red:#d6001c;--paper:#fffdf6;--soft:#5e5747;--line:#ded7c2;--tan:#e9e2cd}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.w{max-width:860px;margin:auto;padding-inline:max(16px,3vw)}h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
+h1,h2,.big{font-weight:900;font-stretch:115%;line-height:1.05;letter-spacing:-.02em}h2{font-size:clamp(28px,6vw,38px)}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer;min-height:46px;border-radius:10px;border:2px solid var(--ink);background:#fff;padding:0 14px;font-weight:700}
+:focus-visible{outline:3px solid #0a5cff;outline-offset:2px}.s{font-size:15px;color:var(--soft)}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+header{background:var(--y);padding-block:16px 0}
+.logo{display:inline-block;font-weight:900;font-stretch:115%;font-size:22px;background:var(--red);color:#fff;padding:4px 12px;border-radius:8px;transform:rotate(-2deg)}
+h1{font-size:clamp(36px,9vw,60px);margin:18px 0 8px}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:20px}
+.tabs button{border-bottom:0;border-radius:12px 12px 0 0;min-height:54px;padding:0 4px;background:#ffeb80}.tabs [aria-selected=true]{background:var(--paper)}
+main{padding-block:26px 48px}
+.key{display:grid;gap:8px;background:#fff;border:2px solid var(--line);border-radius:14px;padding:16px;margin-bottom:20px}.key li{display:flex;gap:10px;align-items:center}
+.chip{flex:none;border-radius:8px;padding:4px 10px;font-weight:800;font-size:15px;white-space:nowrap}.key .chip{width:122px;text-align:center}
+.good{background:var(--red);color:#fff}.fair{background:var(--tan)}.bad{background:var(--ink);color:#fff}.check{background:#0a4fd6;color:#fff}
+.f{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}.f label{font-weight:700;font-size:15px}
+select,input[type=search]{display:block;width:100%;min-height:48px;margin-top:4px;border:2px solid var(--ink);border-radius:10px;background:#fff;padding:0 10px;font-weight:500}
+@media(max-width:560px){.f{grid-template-columns:1fr 1fr}.f label:first-child:nth-last-child(3){grid-column:1/-1}}
+.g{background:#fff;border:2px solid var(--line);border-radius:16px;margin-top:12px;overflow:hidden}.g.on{border-color:var(--ink)}
+.top{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;border:0;text-align:left;padding:14px 16px;border-radius:0;font-weight:400}.top b{font-size:19px;line-height:1.25;display:block}
+.arr{flex:none;width:34px;height:34px;border-radius:50%;background:var(--y);display:grid;place-items:center}.arr svg{transition:transform .15s}.on .arr svg{transform:rotate(180deg)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;padding:0 14px 16px}
+.t{border:2px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}.t h3{font-size:19px;line-height:1.2;padding:14px 14px 0}
+.pr{display:grid;grid-template-columns:50px 1fr 50px;align-items:center;gap:8px;padding:8px 14px}.pr button{padding:0;font-size:26px;line-height:1}.pr .big{text-align:center;font-size:52px}
+.hint{text-align:center;padding:0 14px 12px;min-height:36px}.v{padding:12px 14px}.v .big{font-size:28px}
+.t ul{padding:4px 14px 12px}.t li{border-top:2px dashed var(--line);padding:9px 0;display:flex;justify-content:space-between;gap:12px}.t li:first-child{border:0}.t li b{text-align:right}
+.lnk{border:0;background:none;text-decoration:underline;min-height:0;padding:0;font-weight:700}
+.sty{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}.sty button{padding:10px 6px;line-height:1.25}.sty small{display:block;font-weight:400;font-size:14px}.sty [aria-pressed=true]{background:var(--y)}
+.rec{background:#fff;border:2px solid var(--ink);border-radius:16px;padding:6px 18px 18px}.rec li,.hl li,#log li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:12px 0}.r{text-align:right;flex:none}
+.nums{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 0}.nums .big{display:block;font-size:40px}
+.st{display:flex;flex-wrap:wrap;gap:12px 36px;margin:14px 0 6px}.st .big{display:block;font-size:30px}
+details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;font-weight:700;padding:13px 0}details p{padding-bottom:14px}.faq{margin-top:34px}
+#log,.hl{margin-top:8px}#t-results h2+*{margin-top:12px}.sp{margin-top:40px}footer{background:var(--y);padding-block:22px}
 </style></head><body>
-<style>
-.hero{background:var(--y);padding-bottom:48px}
-.bar{display:flex;justify-content:space-between;align-items:center;padding-block:14px;gap:12px}
-.logo{font-weight:900;font-stretch:115%;font-size:22px;background:var(--red);color:#fff;padding:4px 12px;border-radius:8px;transform:rotate(-2deg)}
-.bar nav{display:flex;gap:18px}.bar a{color:inherit;font-weight:700;text-underline-offset:4px;padding-block:10px}
-.hero h1{font-size:clamp(38px,9.5vw,76px);max-width:11ch;margin:18px 0 10px}.hero .sub{font-size:18px;max-width:36em;margin-bottom:28px}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:36px;align-items:start}
-@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
-.rec{background:#fff;padding:22px 20px 30px;filter:drop-shadow(0 6px 0 rgba(23,19,10,.16));--z:12px;
- -webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/var(--z) 100%;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/var(--z) 100%}
-.rh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.rh h2{font-size:26px}
-.seg{display:flex;gap:4px}.seg button{padding:0 14px}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
-#legs li{display:flex;justify-content:space-between;gap:12px;border-top:2px dashed var(--line);padding:10px 0}#legs b{font-size:17px}
-.r{text-align:right;white-space:nowrap}
-#styles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}#styles button{padding:0 4px}#styles [aria-pressed=true]{background:var(--y)}
-#hits{padding-top:48px}#hits .st{margin:14px 0 8px}.hl .r{flex:none}.hl li{display:flex;justify-content:space-between;gap:12px;border-top:2px dashed var(--line);padding:12px 0}#hits details{border-top:2px dashed var(--line)}#hits summary{cursor:pointer;font-weight:700;padding:12px 0}
-.seg{align-items:center}.seg b{min-width:66px;text-align:center}.seg button{width:44px;padding:0;font-size:22px}.seg button:disabled{opacity:.3;cursor:default}
-.pv{display:inline-block;background:var(--ink);color:#fff;border-radius:6px;padding:2px 8px;margin-right:4px}.pv.good{background:var(--red)}
-#pay{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid var(--ink);padding:14px 0 8px;gap:12px}#pay .big{font-size:38px;display:block;margin-top:4px}
-#psave{width:100%;margin-top:14px;background:var(--red);border-color:var(--red);color:#fff}
-</style>
-<header class="hero"><div class="w">
-<div class="bar"><span class="logo">Worth It?</span><nav><a href="#hits">Hits</a><a href="#games">Games</a><a href="#saved">Scoreboard</a></nav></div>
-<h1>Know what a bet is really worth</h1>
-<p class="sub">We compare Kalshi's price with what the sportsbooks think, take out the fee, and tell you straight. <b>Last checked Sun Dec 27, 6:45 PM CST.</b> Prices move, so look at Kalshi again before trusting one.</p>
-<div class="two">
-<section class="rec" aria-labelledby="ph"><div class="rh"><h2 id="ph">Today's parlays</h2><div class="seg" id="size"></div></div><div id="styles"></div><ul id="legs"></ul><div id="pay"></div><p class="s" id="pwhy"></p></section>
-<style>
-.tag{background:#fff;border-radius:22px;overflow:hidden;box-shadow:0 6px 0 rgba(23,19,10,.16);scroll-margin-top:16px}
-.tt{padding:20px 22px 6px;position:relative}.tt::before{content:"";position:absolute;right:22px;top:20px;width:26px;height:26px;border-radius:50%;background:var(--y);box-shadow:inset 0 3px 0 rgba(23,19,10,.22)}
-#who{font-size:22px;font-weight:800;line-height:1.2;padding-right:44px}
-.pr{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:8px}
-#num{font-size:clamp(104px,29vw,168px);line-height:.82;display:flex;letter-spacing:-.05em}#num sup{font-size:.4em;line-height:1;margin-left:.1em}
-.pr .r{padding-bottom:4px}.pr .r b{display:block;font-size:26px;font-weight:900;line-height:1.1;margin-bottom:6px}
-#v{padding:18px 22px 20px;margin-top:20px;transition:background .15s}#big{font-size:clamp(34px,8.6vw,54px);margin-bottom:6px}
-#v[data-k=good]{background:var(--red);color:#fff}#v[data-k=fair]{background:#e9e2cd}#v[data-k=bad]{background:var(--ink);color:#fff}#v[data-k=check]{background:#0a4fd6;color:#fff}
-.sl{padding:16px 22px 20px}.scale{position:relative;padding-top:26px}
-#fair{position:absolute;left:50%;top:0;transform:translateX(-50%);font-size:14px;font-weight:700;white-space:nowrap}#fair::after{content:"";display:block;width:3px;height:40px;margin:2px auto 0;background:var(--ink)}
-#price{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;position:relative;background:linear-gradient(var(--line),var(--line)) center/100% 8px no-repeat}
-#price::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;border-radius:50%;background:var(--y);border:4px solid var(--ink)}
-#price::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:var(--y);border:4px solid var(--ink)}
-.ends{display:flex;justify-content:space-between;margin-bottom:14px}.act{display:flex;gap:10px}.act button{flex:1}
-</style>
-<section class="tag" id="tag" aria-label="Price check"><div class="tt"><p id="who"></p><div class="pr"><div class="big" id="num"></div><div class="r"><span class="s">Worth</span><b id="wth"></b><span class="s">Fee</span><b id="fe"></b></div></div></div>
-<div id="v" aria-live="polite"><p class="big" id="big"></p><p id="why"></p></div>
-<div class="sl"><label for="price"><b>What if the price changes? Slide it.</b></label><div class="scale"><div id="fair"></div><input id="price" type="range" step="1"></div><div class="ends s"><span id="lo"></span><span id="hi"></span></div>
-<div class="act"><button id="reset">Back to the real price</button></div></div></section>
-</div></div></header>
-<style>
-#games{padding-block:44px 20px}.find{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 12px}
-#q{flex:1 1 200px;font:inherit;min-height:48px;padding:0 14px;border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink)}
-#only[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
-#tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 4px 16px;margin-inline:-4px}#tabs button{flex:none;border-color:var(--line)}#tabs [aria-pressed=true]{background:var(--y);border-color:var(--ink)}
-#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px}
-.g{background:#fff;border:2px solid var(--line);border-radius:16px;padding:14px}.g>p{margin-bottom:6px}
-.g button{display:grid;grid-template-columns:minmax(0,1fr) auto 64px;gap:10px;align-items:center;width:100%;text-align:left;border:2px solid transparent;padding:6px 6px 6px 8px}
-.g button[aria-pressed=true]{border-color:var(--ink)}.g b{font-size:17px;line-height:1.2}
-.p{background:var(--y);border-radius:8px;text-align:center;font-weight:900;font-size:20px;padding:5px 0}
-.m{font-size:14px;font-weight:700;color:var(--soft)}.m.good{color:var(--red)}
-</style>
-<main class="w"><section id="hits"><h2>Parlays that hit</h2><div class="st"><div><span class="s">Safer</span><span class="big">0 of 0</span></div><div><span class="s">Balanced</span><span class="big">0 of 0</span></div><div><span class="s">Long shot</span><span class="big">0 of 0</span></div></div><ul class="hl"><li>No hits yet. We just started counting, and only real ones go here.</li></ul><p class="s">We lock in one parlay of each kind every day, usually 3 legs, and count every one, win or lose. Payouts are estimates.</p></section><section id="games"><h2>Check any game</h2>
-<div class="find"><input id="q" type="search" placeholder="Search a team" aria-label="Search a team"><button id="only">Only show Worth it</button></div>
-<div id="tabs"></div><div id="list"></div></section>
-<style>
-#saved{padding-block:36px 52px}.st{display:flex;flex-wrap:wrap;gap:12px 40px;margin:16px 0 8px}.st .big{display:block;font-size:30px;margin-top:4px}.about{padding-block:36px}.about p{margin-top:8px;max-width:80ch}#log{margin-top:14px}#log li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:2px dashed var(--line);padding:12px 0}
-.how{background:var(--ink);color:#fff;padding-block:48px}.how ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px;margin-top:22px}.how h3{font-size:21px;color:var(--y);margin-bottom:4px}
-footer{background:var(--y);padding-block:26px}footer p{max-width:62ch}
-</style>
-<section id="saved"><h2>Scoreboard</h2><div class="st"><div><span class="s">Finished</span><span class="big">None yet</span></div><div><span class="s">Profit, 1 contract each</span><span class="big">None yet</span></div><div><span class="s">Edge at last check</span><span class="big">None yet</span></div></div><p class="s">Still testing. A short winning streak proves nothing, so wait for a few hundred finished bets.</p><ul id="log"><li>No picks yet.</li></ul></section></main>
-<section class="how"><div class="w"><h2>How it works</h2><ol>
-<li><h3>See the real value</h3><p>Sportsbooks spend all day pricing games. We take out their cut to see what a bet is worth.</p></li>
-<li><h3>Compare the price</h3><p>We line that up with Kalshi's price and count the fee, so there are no surprises.</p></li>
-<li><h3>Get a straight answer</h3><p>Worth it, close call, or not worth it. A good price can still lose, and we say so.</p></li></ol></div></section>
-<section class="about"><div class="w"><h2>About this check</h2><p>We compared 23 games in the next 3 days. Games show up here once enough sportsbooks have posted odds, so more appear closer to game time. Prices update about twice a day.</p></div></section>
+<header><div class="w"><span class="logo">Worth It?</span><h1>Is that bet a good deal?</h1><p>Tap a game. We'll tell you if the price is worth it. <b>Checked Sun Dec 27, 6:59 PM CST.</b></p>
+<div class="tabs" role="tablist"><button role="tab" id="tab-games" data-v="games">Games</button><button role="tab" id="tab-parlays" data-v="parlays">Parlays</button><button role="tab" id="tab-results" data-v="results">Results</button></div></div></header>
+<main class="w">
+<section id="t-games" role="tabpanel" aria-labelledby="tab-games">
+<ul class="key"><li><span class="chip good">Worth it</span>Costs less than it should.</li><li><span class="chip fair">Close call</span>Fair price, but no deal.</li><li><span class="chip bad">Not worth it</span>Costs too much. Skip it.</li></ul>
+<h2>Pick a game</h2>
+<div class="f"><label>Sport<select id="sport"></select></label><label>Show me<select id="show"><option value="all">Every game</option><option value="best">Best prices first</option><option value="good">Only Worth it</option></select></label><label>Your bet<select id="bet"></select></label></div>
+<input type="search" id="q" placeholder="Or type a team" aria-label="Type a team"><div id="list"></div></section>
+<section id="t-parlays" role="tabpanel" aria-labelledby="tab-parlays"><h2>Today's parlays</h2><p>A parlay is a few bets in one. <b>All of them have to win.</b></p>
+<div class="sty" id="sty"></div><div id="par"></div></section>
+<section id="t-results" role="tabpanel" aria-labelledby="tab-results"><h2>Parlays that hit</h2><div class="st"><div><span class="s">Safer</span><span class="big">0 of 0</span></div><div><span class="s">Balanced</span><span class="big">0 of 0</span></div><div><span class="s">Long shot</span><span class="big">0 of 0</span></div></div><ul class="hl"><li>No hits yet. We just started counting, and only real ones go here.</li></ul><p class="s">We lock in one parlay of each kind every day, usually 3 picks, and count every one, win or lose. Payouts are estimates.</p>
+<h2 class="sp">Single bets we called Worth it</h2><div class="st"><div><span class="s">Finished</span><span class="big">None yet</span></div><div><span class="s">Profit if you bought one of each</span><span class="big">None yet</span></div></div><p class="s">Still testing. A short winning streak proves nothing.</p><ul id="log"><li>None yet. We only add one when the price is really good.</li></ul></section>
+<section class="faq"><h2>Questions</h2>
+<details><summary>What does 74¢ mean?</summary><p>On Kalshi, you pay 74¢ and get $1 if that team wins. If they lose, you get nothing. A higher price means they're more likely to win.</p></details>
+<details><summary>How do you know if it's a good deal?</summary><p>We look at what the sportsbooks think, take out their cut, and compare that with Kalshi's price plus its fee. If Kalshi is cheaper, it's Worth it.</p></details>
+<details><summary>Does Worth it mean the team will win?</summary><p>No. It only means the price is good. Good prices still lose a lot.</p></details>
+<details><summary>How fresh are the prices?</summary><p>Last checked Sun Dec 27, 6:59 PM CST, and they update about twice a day. Look at Kalshi for today's price, then use the − and + buttons to match it.</p></details>
+<details><summary>Why can't I find my game?</summary><p>We compared 23 games in the next 3 days. Games show up here once enough sportsbooks have posted odds, so more appear closer to game time. Prices update about twice a day.</p></details></section></main>
 <footer><div class="w"><p><b>Free test, not betting advice.</b> 21+. Nothing here is a promise. Most parlays lose. If betting stops being fun, call 1-800-GAMBLER.</p></div></footer>
 <script>{
-const $=i=>document.getElementById(i);
-// team, Kalshi price, what it is worth (cents)
-const G=[{"t": 1798420200000, "when": "Sun Dec 27, 7:10 PM", "sport": "NBA", "teams": [["Denver Nuggets", 82.0, 80.78, "Indiana Pacers"], ["Indiana Pacers", 19.0, 17.03, "Denver Nuggets"]]}, {"t": 1798420800000, "when": "Sun Dec 27, 7:20 PM", "sport": "NFL", "teams": [["Jacksonville Jaguars", 61.0, 60.98, "Dallas Cowboys"], ["Dallas Cowboys", 40.0, 38.08, "Jacksonville Jaguars"]]}, {"t": 1798422000000, "when": "Sun Dec 27, 7:40 PM", "sport": "NBA", "teams": [["Minnesota Timberwolves", 50.0, 49.06, "Golden State Warriors"], ["Golden State Warriors", 52.0, 50.78, "Minnesota Timberwolves"]]}, {"t": 1798423800000, "when": "Sun Dec 27, 8:10 PM", "sport": "NBA", "teams": [["Los Angeles Clippers", 20.0, 18.59, "Philadelphia 76ers"], ["Philadelphia 76ers", 81.0, 78.23, "Los Angeles Clippers"]]}, {"t": 1798423800000, "when": "Sun Dec 27, 8:10 PM", "sport": "NBA", "teams": [["Memphis Grizzlies", 53.0, 51.93, "Los Angeles Lakers"], ["Los Angeles Lakers", 49.0, 47.15, "Memphis Grizzlies"]]}, {"t": 1798484400000, "when": "Mon Dec 28, 1:00 PM", "sport": "College football", "teams": [["Virginia Tech Hokies", 40.0, 39.73, "Army Black Knights"], ["Army Black Knights", 61.0, 59.72, "Virginia Tech Hokies"]]}, {"t": 1798495200000, "when": "Mon Dec 28, 4:00 PM", "sport": "College football", "teams": [["Duke Blue Devils", 25.0, 23.66, "Arizona Wildcats"], ["Arizona Wildcats", 76.0, 73.84, "Duke Blue Devils"]]}, {"t": 1798495200000, "when": "Mon Dec 28, 4:00 PM", "sport": "College basketball", "teams": [["Charleston Southern Buccaneers", 11.0, 9.12, "Old Dominion Monarchs"], ["Old Dominion Monarchs", 90.0, 87.33, "Charleston Southern Buccaneers"]]}, {"t": 1798504200000, "when": "Mon Dec 28, 6:30 PM", "sport": "College basketball", "teams": [["Mississippi St Bulldogs", 95.0, 92.35, "Campbell Fighting Camels"], ["Campbell Fighting Camels", 7.0, 3.92, "Mississippi St Bulldogs"]]}, {"t": 1798504200000, "when": "Mon Dec 28, 6:30 PM", "sport": "College basketball", "teams": [["Central Arkansas Bears", 90.0, 88.3, "Stetson Hatters"], ["Stetson Hatters", 11.0, 8.37, "Central Arkansas Bears"]]}, {"t": 1798506000000, "when": "Mon Dec 28, 7:00 PM", "sport": "College basketball", "teams": [["Tarleton State Texans", 74.0, 74.35, "West Florida Argonauts"], ["West Florida Argonauts", 28.0, 23.54, "Tarleton State Texans"]]}, {"t": 1798506900000, "when": "Mon Dec 28, 7:15 PM", "sport": "NFL", "teams": [["New York Giants", 29.0, 27.83, "Detroit Lions"], ["Detroit Lions", 73.0, 70.82, "New York Giants"]]}, {"t": 1798513200000, "when": "Mon Dec 28, 9:00 PM", "sport": "College basketball", "teams": [["Cornell Big Red", 10.0, 8.35, "Washington Huskies"], ["Washington Huskies", 91.0, 88.3, "Cornell Big Red"]]}, {"t": 1798563600000, "when": "Tue Dec 29, 11:00 AM", "sport": "College basketball", "teams": [["Virginia Cavaliers", 86.0, 83.08, "Clemson Tigers"], ["Clemson Tigers", 16.0, 12.78, "Virginia Cavaliers"]]}, {"t": 1798570800000, "when": "Tue Dec 29, 1:00 PM", "sport": "College football", "teams": [["South Carolina Gamecocks", 84.0, 82.48, "East Carolina Pirates"], ["East Carolina Pirates", 17.0, 14.28, "South Carolina Gamecocks"]]}, {"t": 1798583400000, "when": "Tue Dec 29, 4:30 PM", "sport": "College football", "teams": [["Clemson Tigers", 55.0, 54.73, "Oklahoma State Cowboys"], ["Oklahoma State Cowboys", 46.0, 44.46, "Clemson Tigers"]]}, {"t": 1798585200000, "when": "Tue Dec 29, 5:00 PM", "sport": "College basketball", "teams": [["Florida St Seminoles", 48.0, 47.63, "Syracuse Orange"], ["Syracuse Orange", 54.0, 52.22, "Florida St Seminoles"]]}, {"t": 1798592400000, "when": "Tue Dec 29, 7:00 PM", "sport": "College basketball", "teams": [["NC State Wolfpack", 18.0, 16.53, "Miami Hurricanes"], ["Miami Hurricanes", 83.0, 81.43, "NC State Wolfpack"]]}, {"t": 1798596000000, "when": "Tue Dec 29, 8:00 PM", "sport": "College football", "teams": [["Oregon Ducks", 62.0, 61.76, "Houston Cougars"], ["Houston Cougars", 39.0, 37.37, "Oregon Ducks"]]}, {"t": 1798599600000, "when": "Tue Dec 29, 9:00 PM", "sport": "College basketball", "teams": [["UCLA Bruins", 82.0, 80.51, "San Diego St Aztecs"], ["San Diego St Aztecs", 20.0, 15.7, "UCLA Bruins"]]}, {"t": 1798648200000, "when": "Wed Dec 30, 10:30 AM", "sport": "College football", "teams": [["Louisville Cardinals", 26.0, 25.73, "Auburn Tigers"], ["Auburn Tigers", 75.0, 72.4, "Louisville Cardinals"]]}, {"t": 1798660800000, "when": "Wed Dec 30, 2:00 PM", "sport": "College football", "teams": [["Penn State Nittany Lions", 38.0, 36.68, "Kentucky Wildcats"], ["Kentucky Wildcats", 64.0, 61.69, "Penn State Nittany Lions"]]}, {"t": 1798677000000, "when": "Wed Dec 30, 6:30 PM", "sport": "College football", "teams": [["Utah Utes", 50.0, 48.6, "Miami Hurricanes"], ["Miami Hurricanes", 52.0, 50.13, "Utah Utes"]]}].filter(g=>g.t>Date.now()); // hide games that have started
-let S={g:0,t:1,p:0,sp:"All",n:3,st:"Safer",only:false,q:""};
-const SP=["All",...new Set(G.map(g=>g.sport))],N={good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news"};
-const fee=p=>7*(p/100)*(1-p/100),f1=n=>n.toFixed(1),c=n=>+n.toFixed(1);
-const judge=(p,f)=>{const e=f-p-fee(p);return{e,k:e>=6?"check":e>=1?"good":e>=-3?"fair":"bad"}};
-const cur=()=>G[S.g].teams[S.t-1],esc=s=>s.replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
-const all=G.flatMap((g,i)=>g.teams.map(([n,p,f],t)=>({g:i,t:t+1,p,...judge(p,f)}))).sort((a,b)=>b.e-a.e);
-// Today's parlays, locked in at the day's first check: [team, price, worth, sport, time, result]
-const PAR={"Safer": {"made": "Sun Dec 27, 6:45 PM", "legs": [["Jacksonville Jaguars", 61.0, 60.98, "NFL", "Sun Dec 27, 7:20 PM", ""], ["Denver Nuggets", 82.0, 80.78, "NBA", "Sun Dec 27, 7:10 PM", ""], ["Philadelphia 76ers", 81.0, 78.23, "NBA", "Sun Dec 27, 8:10 PM", ""]]}, "Balanced": {"made": "Sun Dec 27, 6:45 PM", "legs": [["Jacksonville Jaguars", 61.0, 60.98, "NFL", "Sun Dec 27, 7:20 PM", ""], ["Memphis Grizzlies", 53.0, 51.93, "NBA", "Sun Dec 27, 8:10 PM", ""], ["Minnesota Timberwolves", 50.0, 49.06, "NBA", "Sun Dec 27, 7:40 PM", ""]]}, "Long shot": {"made": "Sun Dec 27, 6:45 PM", "legs": [["Dallas Cowboys", 40.0, 38.08, "NFL", "Sun Dec 27, 7:20 PM", ""], ["Los Angeles Clippers", 20.0, 18.59, "NBA", "Sun Dec 27, 8:10 PM", ""], ["Indiana Pacers", 19.0, 17.03, "NBA", "Sun Dec 27, 7:10 PM", ""]]}},STY=["Safer","Balanced","Long shot"];
-function drawPar(){
- if(!PAR[S.st]&&!S.picked)S.st=STY.find(x=>PAR[x])||STY[0];
- $("styles").innerHTML=STY.map((x,i)=>`<button id="y${i}" data-y="${x}" aria-pressed="${x==S.st}">${x}</button>`).join("");
- const P=PAR[S.st];
- if(!P){$("size").innerHTML=$("pay").innerHTML="";$("legs").innerHTML="<li>Not enough games for this one today.</li>";$("pwhy").textContent="Try another kind, or check back tomorrow for new ones.";return}
- const MAX=P.legs.length;S.n=Math.max(2,Math.min(MAX,S.n));
- const L=P.legs.slice(0,S.n),m=i=>L.reduce((a,l)=>a*l[i]/100,1)*100,p=m(1),f=m(2),pay=1000/(p+fee(p)),back=pay*f/100,good=back>=10.2;
- $("size").innerHTML=`<button id="less" data-d="-1" aria-label="Fewer legs"${S.n<=2?" disabled":""}>−</button><b aria-live="polite">${S.n} legs</b><button id="more" data-d="1" aria-label="More legs"${S.n>=MAX?" disabled":""}>+</button>`;
- $("legs").innerHTML=L.map(l=>`<li><span><b>${esc(l[0])}</b><br><span class="s">${esc(l[3])}, ${l[4]}</span></span><span class="r"><b>${c(l[1])}¢</b><br><span class="s">${l[5]?`<b>${l[5]}</b>`:`hits about ${Math.round(l[2])}%`}</span></span></li>`).join("");
- $("pay").innerHTML=[["Chance it hits",(f<10?f1(f):Math.round(f))+"%"],["$10 could pay","$"+Math.round(pay).toLocaleString("en-US")]].map(([a,b])=>`<div><span class="s">${a}</span><span class="big">${b}</span></div>`).join("");
- $("pwhy").innerHTML=`<b class="pv ${good?"good":""}">${good?"Worth it":"Just for fun"}</b> ${good?"":"The price isn't a bargain. "}Every leg has to win. If you made this bet over and over, each $10 would get back about $${back.toFixed(2)} on average. Picked ${P.made}, so prices may have moved.`}
-function drawList(){const q=S.q.trim().toLowerCase();
- $("list").innerHTML=G.map((g,i)=>{if(S.sp!="All"&&g.sport!=S.sp||q&&!g.teams.some(t=>t[0].toLowerCase().includes(q))||S.only&&!g.teams.some(([,p,f])=>judge(p,f).k=="good"))return"";
- return`<div class="g"><p class="s">${g.sport}, ${g.when}</p>${g.teams.map(([n,p,f],j)=>{const k=judge(p,f).k;return`<button id="g${i}-${j+1}" data-g="${i}" data-t="${j+1}" aria-pressed="${i==S.g&&j+1==S.t}"><b>${esc(n)}</b><span class="m ${k}">${N[k]}</span><span class="p">${c(p)}¢</span></button>`}).join("")}</div>`}).join("")||`<p>No games match. Try another team or sport.</p>`}
-function draw(){
- const[n,,f]=cur(),lo=Math.max(1,Math.min(Math.round(f)-15,Math.floor(S.p))),hi=Math.min(99,Math.max(Math.round(f)+15,Math.ceil(S.p))),{e,k}=judge(S.p,f),a=f1(Math.abs(e)),T=G[S.g].teams;
- drawPar();$("v").dataset.k=k;
- $("who").textContent=`${n} to beat ${cur()[3]}`;
- $("num").innerHTML=`${c(S.p)}<sup>¢</sup>`;$("num").style.fontSize=String(c(S.p)).length>2?"clamp(72px,19vw,112px)":"";$("wth").textContent=f1(f)+"¢";$("fe").textContent=f1(fee(S.p))+"¢";$("big").textContent=N[k];
- $("why").textContent=k=="check"?"That's so cheap that something may be wrong, like an injury. Look it up first.":k=="good"?`You'd pay about ${a}¢ less than it's worth, even after the fee.`:k=="fair"?(e>=0?"It's a hair cheap, but not enough to matter.":`No bargain. After the fee, you'd pay about ${a}¢ more than it's worth.`):`Skip it. After the fee, you'd pay about ${a}¢ more than it's worth.`;
- const r=$("price");r.min=lo;r.max=hi;r.value=S.p;r.setAttribute("aria-valuetext",S.p+" cents");
- $("fair").textContent=`Worth ${f1(f)}¢`;$("fair").style.left=`calc(17px + (100% - 34px)*${(f-lo)/(hi-lo)})`;$("lo").textContent=lo+"¢";$("hi").textContent=hi+"¢";
- $("tabs").innerHTML=SP.map((x,i)=>`<button id="s${i}" data-s="${x}" aria-pressed="${x==S.sp}">${x}</button>`).join("");$("only").setAttribute("aria-pressed",S.only);
- drawList();
-}
-const btn=e=>e.target.closest("button");
-$("price").oninput=e=>{S.p=+e.target.value;draw()};
-$("reset").onclick=()=>{S.p=cur()[1];draw()};
-$("size").onclick=e=>{const b=btn(e);if(b){S.n+=+b.dataset.d;drawPar();($(b.id).disabled?$(b.id=="more"?"less":"more"):$(b.id)).focus()}};
-$("styles").onclick=e=>{const b=btn(e);if(b){S.st=b.dataset.y;S.picked=1;S.n=3;drawPar();$(b.id).focus()}};
-$("tabs").onclick=e=>{const b=btn(e);if(!b)return;const x=$("tabs").scrollLeft;S.sp=b.dataset.s;draw();$("tabs").scrollLeft=x;$(b.id).focus({preventScroll:true})};
-$("only").onclick=()=>{S.only=!S.only;draw()};$("q").oninput=e=>{S.q=e.target.value;drawList()};
-$("list").onclick=e=>{const b=btn(e);if(!b)return;S.g=+b.dataset.g;S.t=+b.dataset.t;S.p=cur()[1];draw();$(b.id).focus({preventScroll:true});$("tag").scrollIntoView()};
-if(G.length){const b=all.find(x=>x.k!="check")||all[0];S.g=b.g;S.t=b.t;S.p=b.p;draw()}
-else{drawPar();$("tag").innerHTML="<p style='padding:22px'>No games to check right now. Try again closer to game time.</p>";$("games").hidden=true}
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
+// each team: [name, Kalshi price, what it's worth, opponent] in cents. Games that have started are hidden.
+const G=[{"t": 1798420200000, "when": "Sun Dec 27, 7:10 PM", "sport": "NBA", "teams": [["Denver Nuggets", 82.0, 80.7, "Indiana Pacers"], ["Indiana Pacers", 19.0, 16.97, "Denver Nuggets"]]}, {"t": 1798420800000, "when": "Sun Dec 27, 7:20 PM", "sport": "NFL", "teams": [["Jacksonville Jaguars", 61.0, 60.82, "Dallas Cowboys"], ["Dallas Cowboys", 40.0, 38.38, "Jacksonville Jaguars"]]}, {"t": 1798422000000, "when": "Sun Dec 27, 7:40 PM", "sport": "NBA", "teams": [["Minnesota Timberwolves", 49.0, 49.06, "Golden State Warriors"], ["Golden State Warriors", 52.0, 50.53, "Minnesota Timberwolves"]]}, {"t": 1798423800000, "when": "Sun Dec 27, 8:10 PM", "sport": "NBA", "teams": [["Los Angeles Clippers", 20.0, 18.59, "Philadelphia 76ers"], ["Philadelphia 76ers", 81.0, 78.35, "Los Angeles Clippers"]]}, {"t": 1798423800000, "when": "Sun Dec 27, 8:10 PM", "sport": "NBA", "teams": [["Memphis Grizzlies", 53.0, 51.93, "Los Angeles Lakers"], ["Los Angeles Lakers", 49.0, 47.63, "Memphis Grizzlies"]]}, {"t": 1798484400000, "when": "Mon Dec 28, 1:00 PM", "sport": "College football", "teams": [["Virginia Tech Hokies", 40.0, 39.36, "Army Black Knights"], ["Army Black Knights", 61.0, 59.85, "Virginia Tech Hokies"]]}, {"t": 1798495200000, "when": "Mon Dec 28, 4:00 PM", "sport": "College football", "teams": [["Duke Blue Devils", 25.0, 23.66, "Arizona Wildcats"], ["Arizona Wildcats", 76.0, 73.95, "Duke Blue Devils"]]}, {"t": 1798495200000, "when": "Mon Dec 28, 4:00 PM", "sport": "College basketball", "teams": [["Charleston Southern Buccaneers", 11.0, 9.12, "Old Dominion Monarchs"], ["Old Dominion Monarchs", 90.0, 87.33, "Charleston Southern Buccaneers"]]}, {"t": 1798504200000, "when": "Mon Dec 28, 6:30 PM", "sport": "College basketball", "teams": [["Campbell Fighting Camels", 6.0, 3.92, "Mississippi St Bulldogs"], ["Mississippi St Bulldogs", 95.0, 92.54, "Campbell Fighting Camels"]]}, {"t": 1798504200000, "when": "Mon Dec 28, 6:30 PM", "sport": "College basketball", "teams": [["Central Arkansas Bears", 90.0, 88.3, "Stetson Hatters"], ["Stetson Hatters", 11.0, 8.37, "Central Arkansas Bears"]]}, {"t": 1798506000000, "when": "Mon Dec 28, 7:00 PM", "sport": "College basketball", "teams": [["Tarleton State Texans", 74.0, 74.35, "West Florida Argonauts"], ["West Florida Argonauts", 27.0, 23.54, "Tarleton State Texans"]]}, {"t": 1798506900000, "when": "Mon Dec 28, 7:15 PM", "sport": "NFL", "teams": [["Detroit Lions", 72.0, 70.82, "New York Giants"], ["New York Giants", 29.0, 27.83, "Detroit Lions"]]}, {"t": 1798513200000, "when": "Mon Dec 28, 9:00 PM", "sport": "College basketball", "teams": [["Cornell Big Red", 10.0, 8.29, "Washington Huskies"], ["Washington Huskies", 91.0, 88.3, "Cornell Big Red"]]}, {"t": 1798563600000, "when": "Tue Dec 29, 11:00 AM", "sport": "College basketball", "teams": [["Virginia Cavaliers", 86.0, 83.08, "Clemson Tigers"], ["Clemson Tigers", 16.0, 12.78, "Virginia Cavaliers"]]}, {"t": 1798570800000, "when": "Tue Dec 29, 1:00 PM", "sport": "College football", "teams": [["South Carolina Gamecocks", 84.0, 82.48, "East Carolina Pirates"], ["East Carolina Pirates", 17.0, 14.28, "South Carolina Gamecocks"]]}, {"t": 1798583400000, "when": "Tue Dec 29, 4:30 PM", "sport": "College football", "teams": [["Clemson Tigers", 56.0, 54.73, "Oklahoma State Cowboys"], ["Oklahoma State Cowboys", 46.0, 44.46, "Clemson Tigers"]]}, {"t": 1798585200000, "when": "Tue Dec 29, 5:00 PM", "sport": "College basketball", "teams": [["Florida St Seminoles", 48.0, 47.46, "Syracuse Orange"], ["Syracuse Orange", 54.0, 52.28, "Florida St Seminoles"]]}, {"t": 1798592400000, "when": "Tue Dec 29, 7:00 PM", "sport": "College basketball", "teams": [["Miami Hurricanes", 83.0, 81.43, "NC State Wolfpack"], ["NC State Wolfpack", 19.0, 16.53, "Miami Hurricanes"]]}, {"t": 1798596000000, "when": "Tue Dec 29, 8:00 PM", "sport": "College football", "teams": [["Oregon Ducks", 62.0, 61.76, "Houston Cougars"], ["Houston Cougars", 39.0, 37.37, "Oregon Ducks"]]}, {"t": 1798599600000, "when": "Tue Dec 29, 9:00 PM", "sport": "College basketball", "teams": [["UCLA Bruins", 82.0, 80.51, "San Diego St Aztecs"], ["San Diego St Aztecs", 20.0, 15.7, "UCLA Bruins"]]}, {"t": 1798648200000, "when": "Wed Dec 30, 10:30 AM", "sport": "College football", "teams": [["Louisville Cardinals", 26.0, 25.73, "Auburn Tigers"], ["Auburn Tigers", 75.0, 72.4, "Louisville Cardinals"]]}, {"t": 1798660800000, "when": "Wed Dec 30, 2:00 PM", "sport": "College football", "teams": [["Penn State Nittany Lions", 38.0, 36.68, "Kentucky Wildcats"], ["Kentucky Wildcats", 64.0, 61.69, "Penn State Nittany Lions"]]}, {"t": 1798677000000, "when": "Wed Dec 30, 6:30 PM", "sport": "College football", "teams": [["Utah Utes", 50.0, 48.6, "Miami Hurricanes"], ["Miami Hurricanes", 52.0, 50.13, "Utah Utes"]]}].filter(g=>g.t>Date.now());
+// today's parlays: [team, price, worth, sport, time, result]
+const PAR={"Safer": {"made": "Sun Dec 27, 6:45 PM", "legs": [["Jacksonville Jaguars", 61.0, 60.98, "NFL", "Sun Dec 27, 7:20 PM", ""], ["Denver Nuggets", 82.0, 80.78, "NBA", "Sun Dec 27, 7:10 PM", ""], ["Philadelphia 76ers", 81.0, 78.23, "NBA", "Sun Dec 27, 8:10 PM", ""]]}, "Balanced": {"made": "Sun Dec 27, 6:45 PM", "legs": [["Jacksonville Jaguars", 61.0, 60.98, "NFL", "Sun Dec 27, 7:20 PM", ""], ["Memphis Grizzlies", 53.0, 51.93, "NBA", "Sun Dec 27, 8:10 PM", ""], ["Minnesota Timberwolves", 50.0, 49.06, "NBA", "Sun Dec 27, 7:40 PM", ""]]}, "Long shot": {"made": "Sun Dec 27, 6:45 PM", "legs": [["Dallas Cowboys", 40.0, 38.08, "NFL", "Sun Dec 27, 7:20 PM", ""], ["Los Angeles Clippers", 20.0, 18.59, "NBA", "Sun Dec 27, 8:10 PM", ""], ["Indiana Pacers", 19.0, 17.03, "NBA", "Sun Dec 27, 7:10 PM", ""]]}},STY={Safer:"Wins more, pays less",Balanced:"In the middle","Long shot":"Rarely wins, pays big"};
+const S={sport:"All",show:"all",bet:10,q:"",open:0,px:{},st:Object.keys(STY).find(k=>PAR[k])||"Safer",n:3};
+try{S.bet=+localStorage.getItem("bet")||10}catch{}
+const N={good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news"};
+const WHY={good:"Good deal. It costs less than it should.",fair:"Fair price, but you're not getting a deal.",bad:"Costs too much. Skip it.",check:"Weirdly cheap. Look for an injury or other news first."};
+const fee=p=>7*(p/100)*(1-p/100),edge=(p,f)=>f-p-fee(p),kind=e=>e>=6?"check":e>=1?"good":e>=-3?"fair":"bad",c=n=>+n.toFixed(1);
+const usd=n=>"$"+(n>=100?Math.round(n).toLocaleString("en-US"):n.toFixed(2)),pays=p=>S.bet*100/(p+fee(p));
+const target=f=>{for(let p=Math.floor(f);p>0;p--)if(edge(p,f)>=1)return p;return 0};
+const top=g=>Math.max(...g.teams.map(([,p,f])=>{const e=edge(p,f);return e>=6?-99:e}));
+function team(i,j){const[n,p0,f]=G[i].teams[j],p=S.px[i+"-"+j]??p0,k=kind(edge(p,f)),t=target(f);
+ return`<div class="t"><h3>${esc(n)}</h3><div class="pr"><button id="d${i}-${j}" data-i="${i}" data-j="${j}" data-d="-1" aria-label="Lower the price">−</button><span class="big">${c(p)}¢</span><button id="u${i}-${j}" data-i="${i}" data-j="${j}" data-d="1" aria-label="Raise the price">+</button></div>
+ <p class="s hint">${p==p0?"Price changed? Tap − or +":`<button class="lnk" data-i="${i}" data-j="${j}" data-d="0">Back to ${c(p0)}¢</button>`}</p>
+ <div class="v ${k}" aria-live="polite"><p class="big">${N[k]}</p><p>${WHY[k]}</p></div>
+ <ul><li>Chance to win<b>about ${Math.round(f)}%</b></li><li>$${S.bet} bet pays<b>${usd(pays(p))} if they win</b></li><li>Good deal at<b>${t?t+"¢ or less":"no price"}</b></li></ul></div>`}
+function list(){const q=S.q.trim().toLowerCase();
+ let L=G.map((g,i)=>i).filter(i=>(S.sport=="All"||G[i].sport==S.sport)&&(!q||G[i].teams.some(t=>(t[0]+" "+t[3]).toLowerCase().includes(q)))&&(S.show!="good"||G[i].teams.some(([,p,f])=>kind(edge(p,f))=="good")));
+ if(S.show=="best")L.sort((a,b)=>top(G[b])-top(G[a]));
+ $("list").innerHTML=L.map(i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f))=="good");
+  return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>`:""}</div>`}).join("")
+  ||`<p style="padding:20px 0">${!G.length?"No games to check right now. Try again closer to game time.":S.show=="good"?"Nothing is worth it right now. That's normal, because real deals are rare.":"No games match. Try another team or sport."}</p>`}
+function par(){$("sty").innerHTML=Object.entries(STY).map(([k,d],i)=>`<button id="y${i}" data-y="${k}" aria-pressed="${k==S.st}">${k}<small>${d}</small></button>`).join("");
+ const P=PAR[S.st];if(!P){$("par").innerHTML="<p>Not enough games for this one today. Try another kind, or come back tomorrow.</p>";return}
+ const M=P.legs.length,n=Math.max(2,Math.min(M,S.n)),L=P.legs.slice(0,n),m=i=>L.reduce((a,l)=>a*l[i]/100,1)*100,p=m(1),f=m(2),win=pays(p),back=win*f/100,good=back>=S.bet*1.02;
+ $("par").innerHTML=`<div class="f"><label>How many picks?<select id="n">${Array.from({length:M-1},(_,i)=>`<option value="${i+2}"${i+2==n?" selected":""}>${i+2} picks</option>`).join("")}</select></label><label>Your bet<select id="bet2">${bets()}</select></label></div>
+ <div class="rec"><ul>${L.map(l=>`<li><span><b>${esc(l[0])}</b> to win<br><span class="s">${esc(l[3])}, ${l[4]}</span></span><span class="r">${l[5]?`<b>${l[5]}</b>`:`<b>${Math.round(l[2])}%</b><br><span class="s">chance</span>`}</span></li>`).join("")}</ul>
+ <div class="nums"><div><span class="s">Chance they all win</span><span class="big">${f<10?f.toFixed(1):Math.round(f)}%</span></div><div><span class="s">$${S.bet} could pay</span><span class="big">${usd(win)}</span></div></div>
+ <p><span class="chip ${good?"good":"bad"}">${good?"Worth it":"Just for fun"}</span> ${good?"The price is good, but it can still lose.":`Not a good deal. On average, $${S.bet} gets back about ${usd(back)}.`}</p><p class="s" style="margin-top:8px">Picked ${P.made}. The real price may be different.</p></div>`}
+const bets=()=>[...new Set([5,10,20,50,100,S.bet])].sort((a,b)=>a-b).map(b=>`<option value="${b}"${b==S.bet?" selected":""}>$${b}</option>`).join("");
+function setBet(v){S.bet=+v;try{localStorage.setItem("bet",v)}catch{}$("bet").innerHTML=bets();list();par()}
+function tab(){const v=["parlays","results"].find(x=>"#"+x==location.hash)||"games";for(const x of["games","parlays","results"]){$("t-"+x).hidden=x!=v;$("tab-"+x).setAttribute("aria-selected",x==v)}}
+$("sport").innerHTML=["All",...new Set(G.map(g=>g.sport))].map(x=>`<option value="${x}">${x=="All"?"All sports":x}</option>`).join("");
+$("sport").onchange=e=>{S.sport=e.target.value;S.open=-1;list()};$("show").onchange=e=>{S.show=e.target.value;S.open=-1;list()};$("bet").onchange=e=>setBet(e.target.value);$("q").oninput=e=>{S.q=e.target.value;list()};
+document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b){history.replaceState(null,"","#"+b.dataset.v);tab()}};
+$("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,j,d}=b.dataset;
+ if(o!=null){const was=b.getBoundingClientRect().top;S.open=S.open==+o?-1:+o;list();const n=$("o"+o);scrollBy(0,n.getBoundingClientRect().top-was);n.focus({preventScroll:true});return}
+ const k=i+"-"+j,p=S.px[k]??G[i].teams[j][1];if(d=="0")delete S.px[k];else S.px[k]=Math.max(1,Math.min(99,(+d>0?Math.floor(p):Math.ceil(p))+ +d));list();$(b.id||"d"+k).focus({preventScroll:true})};
+$("sty").onclick=e=>{const b=e.target.closest("button");if(b){S.st=b.dataset.y;par();$(b.id).focus()}};
+$("par").onchange=e=>{const id=e.target.id;if(id=="n"){S.n=+e.target.value;par()}else setBet(e.target.value);$(id).focus()};
+addEventListener("hashchange",tab);$("bet").innerHTML=bets();tab();list();par();
 }</script></body></html>
