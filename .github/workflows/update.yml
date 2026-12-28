@@ -1,8 +1,9 @@
 name: Update website
 on:
   schedule:
-    - cron: "23 17 * * *"
-    - cron: "23 23 * * *"
+    # about every hour, 8 AM to midnight Central
+    - cron: "7 14-23 * * *"
+    - cron: "7 0-6 * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,6 +18,8 @@ jobs:
       name: github-pages
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Check prices
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
