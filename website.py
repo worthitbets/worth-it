@@ -18,6 +18,8 @@ from zoneinfo import ZoneInfo
 HOME = Path(os.environ.get("GOODPRICE_HOME") or Path.home() / "GoodPrice")
 WEB = bool(os.environ.get("ODDS_API_KEY"))      # true when it runs as the website
 PARLAYS = HOME / "parlays.json"
+RESULTS = HOME / "results.json"
+STARTED = []         # games already under way at this check
 KEY, LOG, REPORT = HOME / "key.txt", HOME / "picks.csv", HOME / ("index.html" if WEB else "report.html")
 ODDS = "https://api.the-odds-api.com/v4/sports/"
 KALSHI = "https://external-api.kalshi.com/trade-api/v2"
@@ -157,7 +159,10 @@ def check(key):
             start, k = when(g["commence_time"]), match(g, events)
             if not k: continue
             seen.update(m["ticker"] for m in k.values())
-            if start <= NOW: started += 1; continue
+            if start <= NOW:
+                started += 1
+                STARTED.append(dict(t=int(start.timestamp() * 1000), sport=sport, names=[g["away_team"], g["home_team"]]))
+                continue
             value = worth(g)
             if not value: thin += 1; continue
             n += 1
@@ -250,6 +255,26 @@ def daily_parlays(rows):
     return book
 
 
+def game_results(rows):
+    """Remember every game we showed for 10 days, so saved parlays can be marked won or lost."""
+    try: book = json.loads(RESULTS.read_text(encoding="utf-8"))
+    except (OSError, ValueError): book = {}
+    pairs = {}
+    for x in rows: pairs.setdefault((x["start"], *sorted((x["team"], x["opponent"]))), []).append(x["ticker"])
+    for (start, *_), t in pairs.items():
+        if not any(x in book for x in t): book[t[0]] = dict(start=start.isoformat(), other=t[1] if len(t) > 1 else "", r="")
+    book = {k: v for k, v in book.items() if when(v["start"]) > NOW - timedelta(days=10)}
+    for k, v in book.items():
+        if not v["r"] and when(v["start"]) < NOW - timedelta(hours=1):
+            v["r"] = {"yes": "won", "no": "lost", "": ""}.get(market_result(k), "void")
+    RESULTS.write_text(json.dumps(book, indent=1), encoding="utf-8")
+    out = {}
+    for k, v in book.items():
+        if v["r"]: out[k] = v["r"]
+        if v["r"] and v["other"]: out[v["other"]] = {"won": "lost", "lost": "won"}.get(v["r"], "void")
+    return out
+
+
 def payout(legs):
     """What $10 would pay if every leg wins, using the prices when it was picked."""
     p = 100.0
@@ -257,14 +282,14 @@ def payout(legs):
     return 1000 / (p + fee(p))
 
 
-def report(rows, log, notes, left, book):
+def report(rows, log, notes, left, book, results):
     e = html.escape
     clock = lambda t: t.astimezone().strftime("%a %b %d, %I:%M %p").replace(" 0", " ")
     games = {}
     for r in rows:
         g = games.setdefault((r["start"], *sorted((r["team"], r["opponent"]))),
                              dict(t=int(r["start"].timestamp() * 1000), when=clock(r["start"]), sport=r["sport"], teams=[]))
-        g["teams"].append([r["team"], round(r["price"], 2), round(r["worth"], 2), r["opponent"]])
+        g["teams"].append([r["team"], round(r["price"], 2), round(r["worth"], 2), r["opponent"], r["ticker"]])
     data = [games[k] for k in sorted(games)]
     done = [p for p in log if p["result"] in ("won", "lost")]
     won = sum(p["result"] == "won" for p in done)
@@ -290,6 +315,8 @@ def report(rows, log, notes, left, book):
     fill = {
         "@@PAR@@": esc_js(show),
         "@@HITS@@": record,
+        "@@RES@@": esc_js(results),
+        "@@STARTED@@": esc_js(STARTED),
         "@@TIME@@": clock(NOW) + NOW.astimezone().strftime(" %Z"),
         "@@STATS@@": "".join(f'<div><span class="s">{a}</span><span class="big">{b}</span></div>' for a, b in stats),
         "@@HIST@@": "".join(f'<li><span><b>{e(p["team"])}</b> to beat {e(p["opponent"])}<br><span class="s">'
@@ -309,6 +336,7 @@ def main():
         rows, notes, left = check(key)
         log = keep_score(rows)
         book = daily_parlays(rows)
+        results = game_results(rows)
     except urllib.error.HTTPError as e: stop(f"A website answered with error {e.code}. Try again in a few minutes.")
     except urllib.error.URLError as e:
         if isinstance(e.reason, ssl.SSLError):
@@ -316,7 +344,7 @@ def main():
                  "double-click 'Install Certificates.command', then run this again.")
         stop("Couldn't connect. Check your internet and try again.")
     except TimeoutError: stop("A website took too long. Try again.")
-    report(rows, log, notes, left, book)
+    report(rows, log, notes, left, book, results)
     print(f"\nWorth it bets found: {sum(r['kind'] == 'good' for r in rows)}")
     for r in rows:
         if r["kind"] == "good": print(f"  {r['team']}: costs {r['price']:.0f}c, worth {r['worth']:.1f}c")
@@ -359,22 +387,29 @@ select,input[type=search]{display:block;width:100%;min-height:48px;margin-top:4p
 .hint{text-align:center;padding:0 14px 12px;min-height:36px}.v{padding:12px 14px}.v .big{font-size:28px}
 .t ul{padding:4px 14px 12px}.t li{border-top:2px dashed var(--line);padding:9px 0;display:flex;justify-content:space-between;gap:12px}.t li:first-child{border:0}.t li b{text-align:right}
 .lnk{border:0;background:none;text-decoration:underline;min-height:0;padding:0;font-weight:700}
-.sty{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}.sty button{padding:10px 6px;line-height:1.25}.sty small{display:block;font-weight:400;font-size:14px}.sty [aria-pressed=true]{background:var(--y)}
+.sty{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}.sty button{padding:10px 6px;line-height:1.25}.sty small{display:block;font-weight:400;font-size:14px}.sty [aria-pressed=true]{background:var(--y)}
 .rec{background:#fff;border:2px solid var(--ink);border-radius:16px;padding:6px 18px 18px}.rec li,.hl li,#log li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:12px 0}.r{text-align:right;flex:none}
 .nums{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 0}.nums .big{display:block;font-size:40px}
 .st{display:flex;flex-wrap:wrap;gap:12px 36px;margin:14px 0 6px}.st .big{display:block;font-size:30px}
 details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;font-weight:700;padding:13px 0}details p{padding-bottom:14px}.faq{margin-top:34px}
 #log,.hl{margin-top:8px}#t-results h2+*{margin-top:12px}.sp{margin-top:40px}footer{background:var(--y);padding-block:22px}
+.near{margin:12px 0 28px;border:2px solid var(--ink);border-radius:16px;overflow:hidden;background:#fff}.near button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;text-align:left;border:0;border-radius:0;border-top:2px dashed var(--line);padding:12px 16px;font-weight:400}.near button:first-child{border-top:0}.near b{font-size:18px;display:block;line-height:1.25}
+.add{margin:0 14px 14px}.add.in{background:var(--y)}h3.sec{font-size:20px;margin:26px 0 0}
+.old li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:10px 0}
+#bar{position:sticky;bottom:0;background:var(--ink);color:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));z-index:2}#bar .w{display:flex;justify-content:space-between;align-items:center;gap:12px;line-height:1.25}#bar button{background:var(--y);color:var(--ink);border:0;flex:none}
+.x{min-height:44px;width:44px;padding:0;font-size:20px;line-height:1;border-color:var(--line);flex:none}@media(max-width:640px){.sty{grid-template-columns:1fr 1fr}}.act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.act button:only-child{grid-column:1/-1}.act .m{background:var(--ink);color:#fff}
+.note{background:var(--y);border-radius:10px;padding:10px 14px;margin-top:12px}.worst{color:var(--red);font-weight:700}
 </style></head><body>
 <header><div class="w"><span class="logo">Worth It?</span><h1>Is that bet a good deal?</h1><p>Tap a game. We'll tell you if the price is worth it. <b>Checked @@TIME@@.</b></p>
 <div class="tabs" role="tablist"><button role="tab" id="tab-games" data-v="games">Games</button><button role="tab" id="tab-parlays" data-v="parlays">Parlays</button><button role="tab" id="tab-results" data-v="results">Results</button></div></div></header>
 <main class="w">
 <section id="t-games" role="tabpanel" aria-labelledby="tab-games">
 <ul class="key"><li><span class="chip good">Worth it</span>Costs less than it should.</li><li><span class="chip fair">Close call</span>Fair price, but no deal.</li><li><span class="chip bad">Not worth it</span>Costs too much. Skip it.</li></ul>
+<h2>Closest to a good deal</h2><div class="near" id="near"></div>
 <h2>Pick a game</h2>
-<div class="f"><label>Sport<select id="sport"></select></label><label>Show me<select id="show"><option value="all">Every game</option><option value="best">Best prices first</option><option value="good">Only Worth it</option></select></label><label>Your bet<select id="bet"></select></label></div>
+<div class="f"><label>Sport<select id="sport"></select></label><label>Show me<select id="show"><option value="all">Big games first</option><option value="soon">Starting soonest</option><option value="best">Best prices first</option><option value="good">Only Worth it</option></select></label><label>Your bet<select id="bet"></select></label></div>
 <input type="search" id="q" placeholder="Or type a team" aria-label="Type a team"><div id="list"></div></section>
-<section id="t-parlays" role="tabpanel" aria-labelledby="tab-parlays"><h2>Today's parlays</h2><p>A parlay is a few bets in one. <b>All of them have to win.</b></p>
+<section id="t-parlays" role="tabpanel" aria-labelledby="tab-parlays"><h2>Parlays</h2><p>A parlay is a few bets in one. <b>All of them have to win.</b></p>
 <div class="sty" id="sty"></div><div id="par"></div></section>
 <section id="t-results" role="tabpanel" aria-labelledby="tab-results"><h2>Parlays that hit</h2>@@HITS@@<p class="s">We lock in one parlay of each kind every day, usually 3 picks, and count every one, win or lose. Payouts are estimates.</p>
 <h2 class="sp">Single bets we called Worth it</h2><div class="st">@@STATS@@</div><p class="s">Still testing. A short winning streak proves nothing.</p><ul id="log">@@HIST@@</ul></section>
@@ -384,15 +419,27 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 <details><summary>Does Worth it mean the team will win?</summary><p>No. It only means the price is good. Good prices still lose a lot.</p></details>
 <details><summary>How fresh are the prices?</summary><p>Last checked @@TIME@@, and they update about twice a day. Look at Kalshi for today's price, then use the − and + buttons to match it.</p></details>
 <details><summary>Why can't I find my game?</summary>@@NOTES@@</details></section></main>
+<div id="bar" hidden><div class="w"><span id="bart"></span><button id="barb">See it</button></div></div>
 <footer><div class="w"><p><b>Free test, not betting advice.</b> 21+. Nothing here is a promise. Most parlays lose. If betting stops being fun, call 1-800-GAMBLER.</p></div></footer>
 <script>{
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
 // each team: [name, Kalshi price, what it's worth, opponent] in cents. Games that have started are hidden.
-const G=@@DATA@@.filter(g=>g.t>Date.now());
+const ALL=@@DATA@@,G=ALL.filter(g=>g.t>Date.now());
+const OLD=[...ALL.filter(g=>g.t<=Date.now()).map(g=>({t:g.t,sport:g.sport,names:[g.teams[0][0],g.teams[0][3]]})),...@@STARTED@@].filter(g=>g.t>Date.now()-4*36e5);
+const RES=@@RES@@; // finished games: market -> won or lost
 // today's parlays: [team, price, worth, sport, time, result]
-const PAR=@@PAR@@,STY={Safer:"Wins more, pays less",Balanced:"In the middle","Long shot":"Rarely wins, pays big"};
-const S={sport:"All",show:"all",bet:10,q:"",open:0,px:{},st:Object.keys(STY).find(k=>PAR[k])||"Safer",n:3};
+const PAR=@@PAR@@,STY={Safer:"Wins more, pays less",Balanced:"In the middle","Long shot":"Rarely wins, pays big",Mine:"Build your own, up to 10"};
+const S={sport:"All",show:"all",bet:10,q:"",open:0,px:{},st:Object.keys(STY).find(k=>PAR[k])||"Safer",n:3,msg:"",undo:null};
 try{S.bet=+localStorage.getItem("bet")||10}catch{}
+let cart=[]; // your own parlay, saved on this device
+try{const x=JSON.parse(localStorage.getItem("cart"));if(Array.isArray(x))cart=x.filter(l=>l&&l.k&&l.n&&l.p>0&&l.f>0).slice(0,10)}catch{}
+const LIVE={};G.forEach((g,i)=>g.teams.forEach(([n,p,f,o,k],j)=>LIVE[k]={i,j,p,f}));
+for(const l of cart)if(LIVE[l.k]){l.p=LIVE[l.k].p;l.f=LIVE[l.k].f}
+const keep=()=>{try{localStorage.setItem("cart",JSON.stringify(cart))}catch{}};
+// big schools go first in college basketball
+const BIG=new Set("Duke Blue Devils|North Carolina Tar Heels|Kansas Jayhawks|Kentucky Wildcats|UConn Huskies|Houston Cougars|Auburn Tigers|Alabama Crimson Tide|Tennessee Volunteers|Florida Gators|Arizona Wildcats|Gonzaga Bulldogs|UCLA Bruins|USC Trojans|Michigan Wolverines|Michigan State Spartans|Indiana Hoosiers|Purdue Boilermakers|Illinois Fighting Illini|Wisconsin Badgers|Ohio State Buckeyes|Iowa Hawkeyes|Iowa State Cyclones|Baylor Bears|Texas Longhorns|Texas Tech Red Raiders|Texas A&M Aggies|Arkansas Razorbacks|LSU Tigers|Oklahoma Sooners|Oklahoma State Cowboys|Kansas State Wildcats|BYU Cougars|Virginia Cavaliers|Virginia Tech Hokies|Louisville Cardinals|Syracuse Orange|Miami Hurricanes|Florida State Seminoles|Clemson Tigers|NC State Wolfpack|Notre Dame Fighting Irish|Villanova Wildcats|St. John's Red Storm|St John's Red Storm|Marquette Golden Eagles|Creighton Bluejays|Georgetown Hoyas|Xavier Musketeers|Providence Friars|Memphis Tigers|San Diego State Aztecs|Oregon Ducks|Washington Huskies|Maryland Terrapins|Penn State Nittany Lions|Rutgers Scarlet Knights|Nebraska Cornhuskers|Minnesota Golden Gophers|Northwestern Wildcats|Georgia Bulldogs|Mississippi State Bulldogs|Ole Miss Rebels|Missouri Tigers|South Carolina Gamecocks|Vanderbilt Commodores|TCU Horned Frogs|Cincinnati Bearcats|West Virginia Mountaineers|Colorado Buffaloes|Arizona State Sun Devils|Utah Utes|Pittsburgh Panthers|Wake Forest Demon Deacons|Georgia Tech Yellow Jackets|Boston College Eagles|Stanford Cardinal|California Golden Bears|SMU Mustangs|Butler Bulldogs|Seton Hall Pirates|Saint Mary's Gaels".split("|"));
+const isBig=n=>BIG.has(n.replace(/(\w) St /,"$1 State "));
+const rank=g=>g.sport=="NFL"?0:g.sport=="NBA"?1:g.sport=="College football"?2:5-[g.teams[0][0],g.teams[0][3]].filter(isBig).length;
 const N={good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news"};
 const WHY={good:"Good deal. It costs less than it should.",fair:"Fair price, but you're not getting a deal.",bad:"Costs too much. Skip it.",check:"Weirdly cheap. Look for an injury or other news first."};
 const fee=p=>7*(p/100)*(1-p/100),edge=(p,f)=>f-p-fee(p),kind=e=>e>=6?"check":e>=1?"good":e>=-3?"fair":"bad",c=n=>+n.toFixed(1);
@@ -403,32 +450,70 @@ function team(i,j){const[n,p0,f]=G[i].teams[j],p=S.px[i+"-"+j]??p0,k=kind(edge(p
  return`<div class="t"><h3>${esc(n)}</h3><div class="pr"><button id="d${i}-${j}" data-i="${i}" data-j="${j}" data-d="-1" aria-label="Lower the price">−</button><span class="big">${c(p)}¢</span><button id="u${i}-${j}" data-i="${i}" data-j="${j}" data-d="1" aria-label="Raise the price">+</button></div>
  <p class="s hint">${p==p0?"Price changed? Tap − or +":`<button class="lnk" data-i="${i}" data-j="${j}" data-d="0">Back to ${c(p0)}¢</button>`}</p>
  <div class="v ${k}" aria-live="polite"><p class="big">${N[k]}</p><p>${WHY[k]}</p></div>
- <ul><li>Chance to win<b>about ${Math.round(f)}%</b></li><li>$${S.bet} bet pays<b>${usd(pays(p))} if they win</b></li><li>Good deal at<b>${t?t+"¢ or less":"no price"}</b></li></ul></div>`}
+ <ul><li>Chance to win<b>about ${Math.round(f)}%</b></li><li>$${S.bet} bet pays<b>${usd(pays(p))} if they win</b></li><li>Good deal at<b>${t?t+"¢ or less":"no price"}</b></li></ul><button class="add ${cart.some(l=>l.k==G[i].teams[j][4])?"in":""}" id="a${i}-${j}" data-a="${i}-${j}">${cart.some(l=>l.k==G[i].teams[j][4])?"In your parlay. Tap to remove":"Add to my parlay"}</button></div>`}
 function list(){const q=S.q.trim().toLowerCase();
  let L=G.map((g,i)=>i).filter(i=>(S.sport=="All"||G[i].sport==S.sport)&&(!q||G[i].teams.some(t=>(t[0]+" "+t[3]).toLowerCase().includes(q)))&&(S.show!="good"||G[i].teams.some(([,p,f])=>kind(edge(p,f))=="good")));
+ if(S.show=="all")L.sort((a,b)=>rank(G[a])-rank(G[b])||G[a].t-G[b].t);
  if(S.show=="best")L.sort((a,b)=>top(G[b])-top(G[a]));
- $("list").innerHTML=L.map(i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f))=="good");
+ const O=OLD.filter(g=>(S.sport=="All"||g.sport==S.sport)&&(!q||g.names.join(" ").toLowerCase().includes(q)));
+ $("list").innerHTML=`<h3 class="sec">Not started yet</h3>`+(L.map(i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f))=="good");
   return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>`:""}</div>`}).join("")
-  ||`<p style="padding:20px 0">${!G.length?"No games to check right now. Try again closer to game time.":S.show=="good"?"Nothing is worth it right now. That's normal, because real deals are rare.":"No games match. Try another team or sport."}</p>`}
-function par(){$("sty").innerHTML=Object.entries(STY).map(([k,d],i)=>`<button id="y${i}" data-y="${k}" aria-pressed="${k==S.st}">${k}<small>${d}</small></button>`).join("");
+  ||`<p style="padding:20px 0">${!G.length?"No games to check right now. Try again closer to game time.":S.show=="good"?"Nothing is worth it right now. That's normal, because real deals are rare.":"No games match. Try another team or sport."}</p>`)+(O.length&&S.show!="good"?`<h3 class="sec">Already started</h3><p class="s">We only price games before they start.</p><ul class="old">${O.map(g=>`<li><b>${esc(g.names[0])} vs ${esc(g.names[1])}</b><span class="s">${esc(g.sport)}</span></li>`).join("")}</ul>`:"");bar()}
+function near(){const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:edge(t[1],t[2])})).filter(x=>x.e<6).sort((a,b)=>b.e-a.e)[0];return b?[b]:[]}).sort((a,b)=>b.e-a.e).slice(0,3);
+ $("near").innerHTML=L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e)=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e)}">${N[kind(e)]}</span></button>`).join("")||`<p style="padding:14px 16px">No games to check right now.</p>`}
+const val=l=>l.f/(l.p+fee(l.p)),stats=L=>{const m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100,p=m("p"),f=m("f"),win=pays(p);return{f,win,back:win*f/100}};
+const pct=f=>(f<0.1?"under 0.1":f<10?f.toFixed(1):Math.round(f))+"%",few=n=>n+(n==1?" pick":" picks");
+function sums(L){const{f,win,back}=stats(L),good=back>=S.bet*1.02;return`<div class="nums"><div><span class="s">Chance they all win</span><span class="big">${pct(f)}</span></div><div><span class="s">$${S.bet} could pay</span><span class="big">${usd(win)}</span></div></div>
+ <p><span class="chip ${good?"good":"bad"}">${good?"Worth it":"Just for fun"}</span> ${good?"The price is good, but it can still lose.":`Not a good deal. On average, $${S.bet} gets back about ${usd(back)}.`}</p>`}
+const betBox=()=>`<label>Your bet<select id="bet2">${bets()}</select></label>`;
+function mine(){
+ if(!cart.length)return`<div class="rec"><p style="padding-top:14px"><b>Your parlay is empty.</b> Open any game and tap Add to my parlay. You can add up to 10 teams, one from each game.</p><div class="act"><button class="m" data-x="games">Pick some games</button></div></div>`;
+ const open=cart.filter(l=>!RES[l.k]&&l.t>Date.now()),worst=open.length>1&&cart.length>2?open.slice().sort((a,b)=>val(a)-val(b))[0]:null,R=cart.map(l=>RES[l.k]);
+ const over=R.includes("lost")?"This one missed. One of your picks lost.":R.every(x=>x=="won")?"It hit! Every pick won.":"";
+ return`<div class="f">${betBox()}</div><div class="rec"><ul>${cart.map((l,i)=>`<li><span><b>${esc(l.n)}</b> to win<br><span class="s">${esc(l.sp)}, ${esc(l.w)}${RES[l.k]?"":l.t<=Date.now()?", started":`, ${c(l.p)}¢, ${Math.round(l.f)}% chance`}</span>${l==worst?`<br><span class="worst">Worst price in your parlay</span>`:""}</span>${RES[l.k]?`<b>${{won:"Won",lost:"Lost"}[RES[l.k]]||"No result"}</b>`:`<button class="x" data-r="${i}" aria-label="Remove ${esc(l.n)}">×</button>`}</li>`).join("")}</ul>
+ ${over?`<p class="note"><b>${over}</b></p>`:cart.length<2?`<p style="padding-top:12px">Add at least one more team to make it a parlay.</p>`:sums(cart)}
+ ${S.msg?`<p class="note" role="status">${S.msg} <button class="lnk" data-x="undo">Undo</button></p>`:""}
+ <div class="act">${worst&&!over?`<button class="m" data-x="fix">Fix my parlay</button>`:""}${over?"":`<button data-x="games">Add more</button>`}${cart.length>1&&!over?`<button data-x="share">Share</button>`:""}<button data-x="clear">Start over</button></div><p class="s" style="margin-top:10px">Saved on this device. Real Kalshi prices may be different.</p></div>`}
+function par(){$("sty").innerHTML=Object.entries(STY).map(([k,d],i)=>`<button id="y${i}" data-y="${k}" aria-pressed="${k==S.st}">${k=="Mine"?`My parlay${cart.length?` (${cart.length})`:""}`:k}<small>${d}</small></button>`).join("");
+ if(S.st=="Mine"){$("par").innerHTML=mine();return}
  const P=PAR[S.st];if(!P){$("par").innerHTML="<p>Not enough games for this one today. Try another kind, or come back tomorrow.</p>";return}
- const M=P.legs.length,n=Math.max(2,Math.min(M,S.n)),L=P.legs.slice(0,n),m=i=>L.reduce((a,l)=>a*l[i]/100,1)*100,p=m(1),f=m(2),win=pays(p),back=win*f/100,good=back>=S.bet*1.02;
- $("par").innerHTML=`<div class="f"><label>How many picks?<select id="n">${Array.from({length:M-1},(_,i)=>`<option value="${i+2}"${i+2==n?" selected":""}>${i+2} picks</option>`).join("")}</select></label><label>Your bet<select id="bet2">${bets()}</select></label></div>
+ const M=P.legs.length,n=Math.max(2,Math.min(M,S.n)),L=P.legs.slice(0,n);
+ $("par").innerHTML=`<div class="f"><label>How many picks?<select id="n">${Array.from({length:M-1},(_,i)=>`<option value="${i+2}"${i+2==n?" selected":""}>${i+2} picks</option>`).join("")}</select></label>${betBox()}</div>
  <div class="rec"><ul>${L.map(l=>`<li><span><b>${esc(l[0])}</b> to win<br><span class="s">${esc(l[3])}, ${l[4]}</span></span><span class="r">${l[5]?`<b>${l[5]}</b>`:`<b>${Math.round(l[2])}%</b><br><span class="s">chance</span>`}</span></li>`).join("")}</ul>
- <div class="nums"><div><span class="s">Chance they all win</span><span class="big">${f<10?f.toFixed(1):Math.round(f)}%</span></div><div><span class="s">$${S.bet} could pay</span><span class="big">${usd(win)}</span></div></div>
- <p><span class="chip ${good?"good":"bad"}">${good?"Worth it":"Just for fun"}</span> ${good?"The price is good, but it can still lose.":`Not a good deal. On average, $${S.bet} gets back about ${usd(back)}.`}</p><p class="s" style="margin-top:8px">Picked ${P.made}. The real price may be different.</p></div>`}
+ ${sums(L.map(l=>({p:l[1],f:l[2]})))}<div class="act"><button data-x="share">Share</button></div><p class="s" style="margin-top:10px">Picked ${P.made}. The real price may be different.</p></div>`}
+function bar(){const v=location.hash=="#parlays"&&S.st=="Mine";$("bar").hidden=!cart.length||v;if(!cart.length)return;
+ if(cart.some(l=>RES[l.k]=="lost")||cart.every(l=>RES[l.k])){$("bart").innerHTML="<b>Your parlay is done.</b><br>See how it went";return}
+ const{f,win}=stats(cart);$("bart").innerHTML=`<b>${few(cart.length)}</b>${cart.length>1?`, ${pct(f)} chance<br>$${S.bet} could pay ${usd(win)}`:"<br>Add another to make a parlay"}`}
+function changed(){keep();list();par();bar()}
+function toggle(i,j){const g=G[i],[n,p,f,o,k]=g.teams[j],at=cart.findIndex(l=>l.k==k);S.msg="";
+ if(at>=0){cart.splice(at,1);return changed()}
+ const other=cart.findIndex(l=>g.teams.some(t=>t[4]==l.k)||l.n==o&&l.t==g.t),pick={k,n,o,sp:g.sport,w:g.when,t:g.t,p,f};
+ if(other>=0)cart[other]=pick;else if(cart.length>=10){$("a"+i+"-"+j).textContent="10 is the most you can add";return}else cart.push(pick);changed()}
+async function share(b){const L=S.st=="Mine"?cart.map(l=>({n:l.n,p:l.p,f:l.f})):PAR[S.st].legs.slice(0,Math.max(2,Math.min(PAR[S.st].legs.length,S.n))).map(l=>({n:l[0],p:l[1],f:l[2]}));
+ const{f,win}=stats(L),url=location.origin+location.pathname,text=`My ${L.length}-pick parlay: ${L.map(l=>l.n).join(", ")}. About ${pct(f)} chance to hit, $${S.bet} could pay ${usd(win)}. Check yours:`;
+ try{if(navigator.share)await navigator.share({text,url});else{await navigator.clipboard.writeText(text+" "+url);b.textContent="Copied. Paste it in a text"}}catch(e){if(e.name!="AbortError")b.textContent="Couldn't share. Try a screenshot"}}
 const bets=()=>[...new Set([5,10,20,50,100,S.bet])].sort((a,b)=>a-b).map(b=>`<option value="${b}"${b==S.bet?" selected":""}>$${b}</option>`).join("");
-function setBet(v){S.bet=+v;try{localStorage.setItem("bet",v)}catch{}$("bet").innerHTML=bets();list();par()}
-function tab(){const v=["parlays","results"].find(x=>"#"+x==location.hash)||"games";for(const x of["games","parlays","results"]){$("t-"+x).hidden=x!=v;$("tab-"+x).setAttribute("aria-selected",x==v)}}
+function setBet(v){S.bet=+v;try{localStorage.setItem("bet",v)}catch{}$("bet").innerHTML=bets();list();par();bar()}
+function tab(){const v=["parlays","results"].find(x=>"#"+x==location.hash)||"games";for(const x of["games","parlays","results"]){$("t-"+x).hidden=x!=v;$("tab-"+x).setAttribute("aria-selected",x==v)}bar()}
+const go=v=>{history.replaceState(null,"","#"+v);tab();scrollTo(0,0)};
 $("sport").innerHTML=["All",...new Set(G.map(g=>g.sport))].map(x=>`<option value="${x}">${x=="All"?"All sports":x}</option>`).join("");
 $("sport").onchange=e=>{S.sport=e.target.value;S.open=-1;list()};$("show").onchange=e=>{S.show=e.target.value;S.open=-1;list()};$("bet").onchange=e=>setBet(e.target.value);$("q").oninput=e=>{S.q=e.target.value;list()};
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b){history.replaceState(null,"","#"+b.dataset.v);tab()}};
-$("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,j,d}=b.dataset;
+$("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,j,d,a}=b.dataset;
+ if(a){toggle(...a.split("-").map(Number));$("a"+a)?.focus({preventScroll:true});return}
  if(o!=null){const was=b.getBoundingClientRect().top;S.open=S.open==+o?-1:+o;list();const n=$("o"+o);scrollBy(0,n.getBoundingClientRect().top-was);n.focus({preventScroll:true});return}
  const k=i+"-"+j,p=S.px[k]??G[i].teams[j][1];if(d=="0")delete S.px[k];else S.px[k]=Math.max(1,Math.min(99,(+d>0?Math.floor(p):Math.ceil(p))+ +d));list();$(b.id||"d"+k).focus({preventScroll:true})};
-$("sty").onclick=e=>{const b=e.target.closest("button");if(b){S.st=b.dataset.y;par();$(b.id).focus()}};
+$("sty").onclick=e=>{const b=e.target.closest("button");if(b){S.st=b.dataset.y;S.msg="";par();bar();$(b.id).focus()}};
+$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";$("sport").value="All";S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;list();$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
+$("barb").onclick=()=>{S.st="Mine";S.msg="";par();go("parlays")};
+$("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=b.dataset;
+ if(r!=null){S.undo=cart.slice();S.msg=`Took out ${esc(cart[r].n)}.`;cart.splice(+r,1);if(!cart.length)S.msg="";return changed()}
+ if(x=="games")go("games");else if(x=="share")share(b);else if(x=="undo"){cart=S.undo;S.msg="";changed()}
+ else if(x=="clear"){cart=[];S.msg="";changed()}
+ else if(x=="fix"){const w=cart.filter(l=>!RES[l.k]&&l.t>Date.now()).sort((a,b)=>val(a)-val(b))[0],a=stats(cart);S.undo=cart.slice();cart=cart.filter(l=>l!=w);const z=stats(cart);
+  S.msg=`Took out ${esc(w.n)}. Your chance went from ${pct(a.f)} to ${pct(z.f)}, and the payout went from ${usd(a.win)} to ${usd(z.win)}.`;changed()}};
 $("par").onchange=e=>{const id=e.target.id;if(id=="n"){S.n=+e.target.value;par()}else setBet(e.target.value);$(id).focus()};
-addEventListener("hashchange",tab);$("bet").innerHTML=bets();tab();list();par();
+addEventListener("hashchange",tab);$("bet").innerHTML=bets();S.open=G.map((g,i)=>i).sort((a,b)=>rank(G[a])-rank(G[b])||G[a].t-G[b].t)[0]??-1;near();list();par();tab();
 }</script></body></html>'''
 
 
