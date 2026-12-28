@@ -65,9 +65,15 @@ def words(name):
     return re.sub(r"[^a-z0-9 ]", "", s.replace("-", " ").replace("&", " ")).split()
 
 
+# Teams that Kalshi and the sportsbooks call by different names (Kalshi first)
+NICKNAMES = {"miami fl": "miami hurricanes", "mississippi valley st": "miss valley st",
+             "louisiana monroe": "ul monroe"}
+
+
 def same_team(kalshi, book):
     """'Los Angeles C' fits 'Los Angeles Chargers'; 'Ohio St.' fits 'Ohio State Buckeyes'."""
     a, b = words(kalshi), words(book)
+    a = NICKNAMES.get(" ".join(a), " ".join(a)).split()
     return bool(a) and len(a) <= len(b) and all(y.startswith(x) for x, y in zip(a, b))
 
 
@@ -222,7 +228,8 @@ def report(rows, log, notes, left):
         "@@HIST@@": "".join(f'<li><span><b>{e(p["team"])}</b> to beat {e(p["opponent"])}<br><span class="s">'
                             f'{clock(when(p["start_utc"]))}, priced at {float(p["price"]):.0f}¢</span></span>'
                             f'<b>{e(p["result"] or "waiting")}</b></li>' for p in reversed(log[-50:])) or "<li>No picks yet.</li>",
-        "@@NOTES@@": "".join(f"<p>{e(n)}</p>" for n in notes) + f"<p>Odds credits left this month: {e(str(left or 'unknown'))}</p>",
+        "@@NOTES@@": f"<p>We compared {len(data)} games in the next {DAYS} days. Games show up here once enough "
+                     "sportsbooks have posted odds, so more appear closer to game time. Prices update about twice a day.</p>",
         "@@DATA@@": json.dumps(data).replace("<", "\\u003c")}
     REPORT.write_text(re.sub("|".join(fill), lambda m: fill[m[0]], PAGE), encoding="utf-8")
 
@@ -280,6 +287,8 @@ button.k{background:var(--ink);color:#fff}button:active{transform:translateY(1px
 .seg{display:flex;gap:4px}.seg button{padding:0 14px}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
 #legs li{display:flex;justify-content:space-between;gap:12px;border-top:2px dashed var(--line);padding:10px 0}#legs b{font-size:17px}
 .r{text-align:right;white-space:nowrap}
+.seg{align-items:center}.seg b{min-width:66px;text-align:center}.seg button{width:44px;padding:0;font-size:22px}.seg button:disabled{opacity:.3;cursor:default}
+.pv{display:inline-block;background:var(--ink);color:#fff;border-radius:6px;padding:2px 8px;margin-right:4px}.pv.good{background:var(--red)}
 #pay{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid var(--ink);padding:14px 0 8px;gap:12px}#pay .big{font-size:38px;display:block;margin-top:4px}
 #psave{width:100%;margin-top:14px;background:var(--red);border-color:var(--red);color:#fff}
 </style>
@@ -341,21 +350,23 @@ footer{background:var(--y);padding-block:26px}footer p{max-width:62ch}
 const $=i=>document.getElementById(i);
 // team, Kalshi price, what it is worth (cents)
 const G=@@DATA@@.filter(g=>g.t>Date.now()); // hide games that have started
-let S={g:0,t:1,p:0,sp:"All",n:2,only:false,q:""};
+let S={g:0,t:1,p:0,sp:"All",n:3,only:false,q:""};
 const SP=["All",...new Set(G.map(g=>g.sport))],N={good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news"};
 const fee=p=>7*(p/100)*(1-p/100),f1=n=>n.toFixed(1),c=n=>+n.toFixed(1);
 const judge=(p,f)=>{const e=f-p-fee(p);return{e,k:e>=6?"check":e>=1?"good":e>=-3?"fair":"bad"}};
 const cur=()=>G[S.g].teams[S.t-1],esc=s=>s.replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
-// Parlay: the best-priced pick from each game, using only bets rated Worth it.
 const all=G.flatMap((g,i)=>g.teams.map(([n,p,f],t)=>({g:i,t:t+1,p,...judge(p,f)}))).sort((a,b)=>b.e-a.e);
-const best=G.map((g,i)=>g.teams.map(([n,p,f],t)=>({g:i,t:t+1,n,p,f,...judge(p,f)})).sort((a,b)=>b.e-a.e)[0]).filter(b=>b.k=="good").sort((a,b)=>b.e-a.e);
-const parlay=()=>{const L=best.slice(0,S.n),m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100;return{L,p:m("p"),f:m("f")}};
-function drawPar(){if(best.length<2){$("size").innerHTML=$("pay").innerHTML="";$("legs").innerHTML=`<li>No parlay today.</li>`;$("pwhy").textContent="There aren't enough bets worth it right now, so we won't make one up.";return}
- const{L,p,f}=parlay();
- $("size").innerHTML=[2,3,4].filter(n=>n<=best.length).map(n=>`<button id="n${n}" data-n="${n}" aria-pressed="${n==S.n}" aria-label="${n} picks">${n}</button>`).join("");
- $("legs").innerHTML=L.map(l=>`<li><span><b>${esc(l.n)}</b><br><span class="s">${G[l.g].sport}, ${G[l.g].when}</span></span><span class="r"><b>${c(l.p)}¢</b><br><span class="s">worth ${f1(l.f)}¢</span></span></li>`).join("");
- $("pay").innerHTML=[["$10 could pay","$"+(1000/(p+fee(p))).toFixed(0)],["Chance it hits",Math.round(f)+"%"]].map(([a,b])=>`<div><span class="s">${a}</span><span class="big">${b}</span></div>`).join("");
- $("pwhy").textContent=`All ${S.n} have to win. Expect it to lose about ${100-Math.round(f)} times out of 100. The real parlay price may be higher.`}
+// Parlay: the best value pick from each game (most worth for the price), skipping any that need a news check.
+const best=G.map((g,i)=>g.teams.map(([n,p,f],t)=>({g:i,n,p,f,v:f/(p+fee(p)),k:judge(p,f).k})).filter(x=>x.k!="check").sort((a,b)=>b.v-a.v)[0]).filter(Boolean).sort((a,b)=>b.v-a.v);
+const MAX=Math.min(10,best.length);
+function drawPar(){
+ if(MAX<2){$("size").innerHTML=$("pay").innerHTML="";$("legs").innerHTML="<li>Not enough games right now.</li>";$("pwhy").textContent="Check back closer to game time.";return}
+ S.n=Math.max(2,Math.min(MAX,S.n));
+ const L=best.slice(0,S.n),m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100,p=m("p"),f=m("f"),pay=1000/(p+fee(p)),back=pay*f/100,good=back>=10.2;
+ $("size").innerHTML=`<button id="less" data-d="-1" aria-label="Fewer legs"${S.n<=2?" disabled":""}>−</button><b aria-live="polite">${S.n} legs</b><button id="more" data-d="1" aria-label="More legs"${S.n>=MAX?" disabled":""}>+</button>`;
+ $("legs").innerHTML=L.map(l=>`<li><span><b>${esc(l.n)}</b><br><span class="s">${G[l.g].sport}, ${G[l.g].when}</span></span><span class="r"><b>${c(l.p)}¢</b><br><span class="s">hits about ${Math.round(l.f)}%</span></span></li>`).join("");
+ $("pay").innerHTML=[["Chance it hits",(f<10?f1(f):Math.round(f))+"%"],["$10 could pay","$"+pay.toFixed(0)]].map(([a,b])=>`<div><span class="s">${a}</span><span class="big">${b}</span></div>`).join("");
+ $("pwhy").innerHTML=`<b class="pv ${good?"good":""}">${good?"Worth it":"Just for fun"}</b> ${good?"":"The price isn't a bargain. "}Every leg has to win. If you made this bet over and over, each $10 would get back about $${back.toFixed(2)} on average. The real parlay price may be different.`}
 function drawList(){const q=S.q.trim().toLowerCase();
  $("list").innerHTML=G.map((g,i)=>{if(S.sp!="All"&&g.sport!=S.sp||q&&!g.teams.some(t=>t[0].toLowerCase().includes(q))||S.only&&!g.teams.some(([,p,f])=>judge(p,f).k=="good"))return"";
  return`<div class="g"><p class="s">${g.sport}, ${g.when}</p>${g.teams.map(([n,p,f],j)=>{const k=judge(p,f).k;return`<button id="g${i}-${j+1}" data-g="${i}" data-t="${j+1}" aria-pressed="${i==S.g&&j+1==S.t}"><b>${esc(n)}</b><span class="m ${k}">${N[k]}</span><span class="p">${c(p)}¢</span></button>`}).join("")}</div>`}).join("")||`<p>No games match. Try another team or sport.</p>`}
@@ -373,7 +384,7 @@ function draw(){
 const btn=e=>e.target.closest("button");
 $("price").oninput=e=>{S.p=+e.target.value;draw()};
 $("reset").onclick=()=>{S.p=cur()[1];draw()};
-$("size").onclick=e=>{const b=btn(e);if(b){S.n=+b.dataset.n;draw();$(b.id).focus()}};
+$("size").onclick=e=>{const b=btn(e);if(b){S.n+=+b.dataset.d;drawPar();($(b.id).disabled?$(b.id=="more"?"less":"more"):$(b.id)).focus()}};
 $("tabs").onclick=e=>{const b=btn(e);if(!b)return;const x=$("tabs").scrollLeft;S.sp=b.dataset.s;draw();$("tabs").scrollLeft=x;$(b.id).focus({preventScroll:true})};
 $("only").onclick=()=>{S.only=!S.only;draw()};$("q").oninput=e=>{S.q=e.target.value;drawList()};
 $("list").onclick=e=>{const b=btn(e);if(!b)return;S.g=+b.dataset.g;S.t=+b.dataset.t;S.p=cur()[1];draw();$(b.id).focus({preventScroll:true});$("tag").scrollIntoView()};
