@@ -253,5 +253,10 @@
   "start": "2026-12-30T02:00:00+00:00",
   "other": "KXNCAAMBGAME-26DEC29SIUASU-ASU",
   "r": ""
+ },
+ "KXNBAGAME-26DEC29MIADAL-DAL": {
+  "start": "2026-12-30T01:10:00+00:00",
+  "other": "KXNBAGAME-26DEC29MIADAL-MIA",
+  "r": ""
  }
 }
