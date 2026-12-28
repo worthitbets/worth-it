@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 HOME = Path(os.environ.get("GOODPRICE_HOME") or Path.home() / "GoodPrice")
 WEB = bool(os.environ.get("ODDS_API_KEY"))      # true when it runs as the website
+PARLAYS = HOME / "parlays.json"
 KEY, LOG, REPORT = HOME / "key.txt", HOME / "picks.csv", HOME / ("index.html" if WEB else "report.html")
 ODDS = "https://api.the-odds-api.com/v4/sports/"
 KALSHI = "https://external-api.kalshi.com/trade-api/v2"
@@ -206,7 +207,57 @@ def keep_score(rows):
     return log
 
 
-def report(rows, log, notes, left):
+# Parlay styles: each leg's chance of winning has to be in this range (percent)
+STYLES = {"Safer": (60, 97), "Balanced": (35, 65), "Long shot": (8, 40)}
+TRACKED_LEGS = 3     # the record counts the 3-leg version of each parlay
+
+
+def market_result(ticker):
+    try: return get(f"{KALSHI}/markets/{urllib.parse.quote(ticker)}")[0]["market"].get("result") or ""
+    except (OSError, KeyError, ValueError): return ""
+
+
+def daily_parlays(rows):
+    """Lock in one parlay per style per day, then grade the old ones. Locked parlays never change."""
+    book = json.loads(PARLAYS.read_text(encoding="utf-8")) if PARLAYS.exists() else []
+    today = NOW.astimezone().date()
+    for style, (lo, hi) in STYLES.items():
+        if any(p["date"] == str(today) and p["style"] == style for p in book): continue
+        def pool(ok):
+            best = {}
+            for x in rows:
+                if x["kind"] == "check" or not lo <= x["worth"] < hi or not ok(x["start"]): continue
+                game, value = frozenset((x["team"], x["opponent"])), x["worth"] / (x["price"] + fee(x["price"]))
+                if game not in best or value > best[game][0]: best[game] = (value, x)
+            return [x for _, x in sorted(best.values(), key=lambda b: -b[0])][:10]
+        legs = pool(lambda t: t.astimezone().date() == today)
+        if len(legs) < 2: legs = pool(lambda t: t < NOW + timedelta(hours=26))   # late in the day: use the next games
+        if len(legs) < 2: continue
+        n = min(TRACKED_LEGS, len(legs)); key = sorted(x["ticker"] for x in legs[:n])
+        repeat = any(p["style"] == style and sorted(l["ticker"] for l in p["legs"][:p["n"]]) == key for p in book)
+        book.append(dict(date=str(today), made=NOW.isoformat(timespec="seconds"), style=style, n=n, tracked=not repeat, result="",
+            legs=[dict(team=x["team"], opponent=x["opponent"], sport=x["sport"], ticker=x["ticker"], start=x["start"].isoformat(),
+                       price=round(x["price"], 2), worth=round(x["worth"], 2), result="") for x in legs]))
+    for p in book:
+        if p["result"] and p["date"] != str(today): continue
+        for l in p["legs"]:
+            if not l["result"] and when(l["start"]) < NOW:
+                l["result"] = {"yes": "won", "no": "lost", "": ""}.get(market_result(l["ticker"]), "void")
+        got = [l["result"] for l in p["legs"][:p["n"]]]
+        if not p["result"]:
+            p["result"] = "miss" if "lost" in got else "" if "" in got else "void" if "void" in got else "hit"
+    tmp = PARLAYS.with_suffix(".tmp"); tmp.write_text(json.dumps(book, indent=1), encoding="utf-8"); tmp.replace(PARLAYS)
+    return book
+
+
+def payout(legs):
+    """What $10 would pay if every leg wins, using the prices when it was picked."""
+    p = 100.0
+    for l in legs: p *= l["price"] / 100
+    return 1000 / (p + fee(p))
+
+
+def report(rows, log, notes, left, book):
     e = html.escape
     clock = lambda t: t.astimezone().strftime("%a %b %d, %I:%M %p").replace(" 0", " ")
     games = {}
@@ -222,7 +273,25 @@ def report(rows, log, notes, left):
     stats = [("Finished", f"{won} won, {len(done) - won} lost" if done else "None yet"),
              ("Profit, 1 contract each", f"{'-' if net < 0 else '+'}${abs(net) / 100:.2f}" if done else "None yet"),
              ("Edge at last check", f"{sum(moved) / len(moved):+.1f}¢" if moved else "None yet")]
+    latest = {}
+    for p in book: latest[p["style"]] = p
+    today = str(NOW.astimezone().date())
+    show = {k: dict(made=clock(when(p["made"])), legs=[[l["team"], l["price"], l["worth"], l["sport"], clock(when(l["start"])), l["result"]]
+            for l in p["legs"]]) for k, p in latest.items() if p["date"] == today}
+    over = [p for p in book if p["tracked"] and p["result"] in ("hit", "miss")][::-1]
+    def past(p):
+        legs, day = p["legs"][:p["n"]], when(p["made"]).astimezone().strftime("%b %d").replace(" 0", " ")
+        return (f'<li><span><b>{e(" + ".join(l["team"] for l in legs))}</b><br><span class="s">{day}, {e(p["style"])}, {len(legs)} legs</span></span>'
+                f'<span class="r"><b>{"Hit" if p["result"] == "hit" else "Missed"}</b><br><span class="s">{f"$10 would pay ${payout(legs):.0f}" if p["result"] == "hit" else "$10 would be gone"}</span></span></li>')
+    hits, miss = [p for p in over if p["result"] == "hit"], [p for p in over if p["result"] == "miss"]
+    tally = "".join(f'<div><span class="s">{k}</span><span class="big">{sum(p["style"] == k for p in hits)} of {sum(p["style"] == k for p in over)}</span></div>' for k in STYLES)
+    record = (f'<div class="st">{tally}</div><ul class="hl">' + ("".join(map(past, hits[:20])) or
+              "<li>No hits yet. We just started counting, and only real ones go here.</li>") + "</ul>" +
+              (f'<details><summary>See the misses too ({len(miss)})</summary><ul class="hl">{"".join(map(past, miss[:60]))}</ul></details>' if miss else ""))
+    esc_js = lambda x: json.dumps(x).replace("<", "\\u003c")
     fill = {
+        "@@PAR@@": esc_js(show),
+        "@@HITS@@": record,
         "@@TIME@@": clock(NOW) + NOW.astimezone().strftime(" %Z"),
         "@@STATS@@": "".join(f'<div><span class="s">{a}</span><span class="big">{b}</span></div>' for a, b in stats),
         "@@HIST@@": "".join(f'<li><span><b>{e(p["team"])}</b> to beat {e(p["opponent"])}<br><span class="s">'
@@ -241,6 +310,7 @@ def main():
     try:
         rows, notes, left = check(key)
         log = keep_score(rows)
+        book = daily_parlays(rows)
     except urllib.error.HTTPError as e: stop(f"A website answered with error {e.code}. Try again in a few minutes.")
     except urllib.error.URLError as e:
         if isinstance(e.reason, ssl.SSLError):
@@ -248,7 +318,7 @@ def main():
                  "double-click 'Install Certificates.command', then run this again.")
         stop("Couldn't connect. Check your internet and try again.")
     except TimeoutError: stop("A website took too long. Try again.")
-    report(rows, log, notes, left)
+    report(rows, log, notes, left, book)
     print(f"\nWorth it bets found: {sum(r['kind'] == 'good' for r in rows)}")
     for r in rows:
         if r["kind"] == "good": print(f"  {r['team']}: costs {r['price']:.0f}c, worth {r['worth']:.1f}c")
@@ -287,17 +357,19 @@ button.k{background:var(--ink);color:#fff}button:active{transform:translateY(1px
 .seg{display:flex;gap:4px}.seg button{padding:0 14px}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
 #legs li{display:flex;justify-content:space-between;gap:12px;border-top:2px dashed var(--line);padding:10px 0}#legs b{font-size:17px}
 .r{text-align:right;white-space:nowrap}
+#styles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}#styles button{padding:0 4px}#styles [aria-pressed=true]{background:var(--y)}
+#hits{padding-top:48px}#hits .st{margin:14px 0 8px}.hl .r{flex:none}.hl li{display:flex;justify-content:space-between;gap:12px;border-top:2px dashed var(--line);padding:12px 0}#hits details{border-top:2px dashed var(--line)}#hits summary{cursor:pointer;font-weight:700;padding:12px 0}
 .seg{align-items:center}.seg b{min-width:66px;text-align:center}.seg button{width:44px;padding:0;font-size:22px}.seg button:disabled{opacity:.3;cursor:default}
 .pv{display:inline-block;background:var(--ink);color:#fff;border-radius:6px;padding:2px 8px;margin-right:4px}.pv.good{background:var(--red)}
 #pay{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid var(--ink);padding:14px 0 8px;gap:12px}#pay .big{font-size:38px;display:block;margin-top:4px}
 #psave{width:100%;margin-top:14px;background:var(--red);border-color:var(--red);color:#fff}
 </style>
 <header class="hero"><div class="w">
-<div class="bar"><span class="logo">Worth It?</span><nav><a href="#games">Games</a><a href="#saved">Scoreboard</a></nav></div>
+<div class="bar"><span class="logo">Worth It?</span><nav><a href="#hits">Hits</a><a href="#games">Games</a><a href="#saved">Scoreboard</a></nav></div>
 <h1>Know what a bet is really worth</h1>
 <p class="sub">We compare Kalshi's price with what the sportsbooks think, take out the fee, and tell you straight. <b>Last checked @@TIME@@.</b> Prices move, so look at Kalshi again before trusting one.</p>
 <div class="two">
-<section class="rec" aria-labelledby="ph"><div class="rh"><h2 id="ph">Today's parlay</h2><div class="seg" id="size"></div></div><ul id="legs"></ul><div id="pay"></div><p class="s" id="pwhy"></p></section>
+<section class="rec" aria-labelledby="ph"><div class="rh"><h2 id="ph">Today's parlays</h2><div class="seg" id="size"></div></div><div id="styles"></div><ul id="legs"></ul><div id="pay"></div><p class="s" id="pwhy"></p></section>
 <style>
 .tag{background:#fff;border-radius:22px;overflow:hidden;box-shadow:0 6px 0 rgba(23,19,10,.16);scroll-margin-top:16px}
 .tt{padding:20px 22px 6px;position:relative}.tt::before{content:"";position:absolute;right:22px;top:20px;width:26px;height:26px;border-radius:50%;background:var(--y);box-shadow:inset 0 3px 0 rgba(23,19,10,.22)}
@@ -320,7 +392,7 @@ button.k{background:var(--ink);color:#fff}button:active{transform:translateY(1px
 <div class="act"><button id="reset">Back to the real price</button></div></div></section>
 </div></div></header>
 <style>
-#games{padding-block:52px 20px}.find{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 12px}
+#games{padding-block:44px 20px}.find{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 12px}
 #q{flex:1 1 200px;font:inherit;min-height:48px;padding:0 14px;border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink)}
 #only[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
 #tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 4px 16px;margin-inline:-4px}#tabs button{flex:none;border-color:var(--line)}#tabs [aria-pressed=true]{background:var(--y);border-color:var(--ink)}
@@ -331,7 +403,7 @@ button.k{background:var(--ink);color:#fff}button:active{transform:translateY(1px
 .p{background:var(--y);border-radius:8px;text-align:center;font-weight:900;font-size:20px;padding:5px 0}
 .m{font-size:14px;font-weight:700;color:var(--soft)}.m.good{color:var(--red)}
 </style>
-<main class="w"><section id="games"><h2>Check any game</h2>
+<main class="w"><section id="hits"><h2>Parlays that hit</h2>@@HITS@@<p class="s">We lock in one parlay of each kind every day, usually 3 legs, and count every one, win or lose. Payouts are estimates.</p></section><section id="games"><h2>Check any game</h2>
 <div class="find"><input id="q" type="search" placeholder="Search a team" aria-label="Search a team"><button id="only">Only show Worth it</button></div>
 <div id="tabs"></div><div id="list"></div></section>
 <style>
@@ -350,23 +422,25 @@ footer{background:var(--y);padding-block:26px}footer p{max-width:62ch}
 const $=i=>document.getElementById(i);
 // team, Kalshi price, what it is worth (cents)
 const G=@@DATA@@.filter(g=>g.t>Date.now()); // hide games that have started
-let S={g:0,t:1,p:0,sp:"All",n:3,only:false,q:""};
+let S={g:0,t:1,p:0,sp:"All",n:3,st:"Safer",only:false,q:""};
 const SP=["All",...new Set(G.map(g=>g.sport))],N={good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news"};
 const fee=p=>7*(p/100)*(1-p/100),f1=n=>n.toFixed(1),c=n=>+n.toFixed(1);
 const judge=(p,f)=>{const e=f-p-fee(p);return{e,k:e>=6?"check":e>=1?"good":e>=-3?"fair":"bad"}};
 const cur=()=>G[S.g].teams[S.t-1],esc=s=>s.replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
 const all=G.flatMap((g,i)=>g.teams.map(([n,p,f],t)=>({g:i,t:t+1,p,...judge(p,f)}))).sort((a,b)=>b.e-a.e);
-// Parlay: the best value pick from each game (most worth for the price), skipping any that need a news check.
-const best=G.map((g,i)=>g.teams.map(([n,p,f],t)=>({g:i,n,p,f,v:f/(p+fee(p)),k:judge(p,f).k})).filter(x=>x.k!="check").sort((a,b)=>b.v-a.v)[0]).filter(Boolean).sort((a,b)=>b.v-a.v);
-const MAX=Math.min(10,best.length);
+// Today's parlays, locked in at the day's first check: [team, price, worth, sport, time, result]
+const PAR=@@PAR@@,STY=["Safer","Balanced","Long shot"];
 function drawPar(){
- if(MAX<2){$("size").innerHTML=$("pay").innerHTML="";$("legs").innerHTML="<li>Not enough games right now.</li>";$("pwhy").textContent="Check back closer to game time.";return}
- S.n=Math.max(2,Math.min(MAX,S.n));
- const L=best.slice(0,S.n),m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100,p=m("p"),f=m("f"),pay=1000/(p+fee(p)),back=pay*f/100,good=back>=10.2;
+ if(!PAR[S.st]&&!S.picked)S.st=STY.find(x=>PAR[x])||STY[0];
+ $("styles").innerHTML=STY.map((x,i)=>`<button id="y${i}" data-y="${x}" aria-pressed="${x==S.st}">${x}</button>`).join("");
+ const P=PAR[S.st];
+ if(!P){$("size").innerHTML=$("pay").innerHTML="";$("legs").innerHTML="<li>Not enough games for this one today.</li>";$("pwhy").textContent="Try another kind, or check back tomorrow for new ones.";return}
+ const MAX=P.legs.length;S.n=Math.max(2,Math.min(MAX,S.n));
+ const L=P.legs.slice(0,S.n),m=i=>L.reduce((a,l)=>a*l[i]/100,1)*100,p=m(1),f=m(2),pay=1000/(p+fee(p)),back=pay*f/100,good=back>=10.2;
  $("size").innerHTML=`<button id="less" data-d="-1" aria-label="Fewer legs"${S.n<=2?" disabled":""}>−</button><b aria-live="polite">${S.n} legs</b><button id="more" data-d="1" aria-label="More legs"${S.n>=MAX?" disabled":""}>+</button>`;
- $("legs").innerHTML=L.map(l=>`<li><span><b>${esc(l.n)}</b><br><span class="s">${G[l.g].sport}, ${G[l.g].when}</span></span><span class="r"><b>${c(l.p)}¢</b><br><span class="s">hits about ${Math.round(l.f)}%</span></span></li>`).join("");
- $("pay").innerHTML=[["Chance it hits",(f<10?f1(f):Math.round(f))+"%"],["$10 could pay","$"+pay.toFixed(0)]].map(([a,b])=>`<div><span class="s">${a}</span><span class="big">${b}</span></div>`).join("");
- $("pwhy").innerHTML=`<b class="pv ${good?"good":""}">${good?"Worth it":"Just for fun"}</b> ${good?"":"The price isn't a bargain. "}Every leg has to win. If you made this bet over and over, each $10 would get back about $${back.toFixed(2)} on average. The real parlay price may be different.`}
+ $("legs").innerHTML=L.map(l=>`<li><span><b>${esc(l[0])}</b><br><span class="s">${esc(l[3])}, ${l[4]}</span></span><span class="r"><b>${c(l[1])}¢</b><br><span class="s">${l[5]?`<b>${l[5]}</b>`:`hits about ${Math.round(l[2])}%`}</span></span></li>`).join("");
+ $("pay").innerHTML=[["Chance it hits",(f<10?f1(f):Math.round(f))+"%"],["$10 could pay","$"+Math.round(pay).toLocaleString("en-US")]].map(([a,b])=>`<div><span class="s">${a}</span><span class="big">${b}</span></div>`).join("");
+ $("pwhy").innerHTML=`<b class="pv ${good?"good":""}">${good?"Worth it":"Just for fun"}</b> ${good?"":"The price isn't a bargain. "}Every leg has to win. If you made this bet over and over, each $10 would get back about $${back.toFixed(2)} on average. Picked ${P.made}, so prices may have moved.`}
 function drawList(){const q=S.q.trim().toLowerCase();
  $("list").innerHTML=G.map((g,i)=>{if(S.sp!="All"&&g.sport!=S.sp||q&&!g.teams.some(t=>t[0].toLowerCase().includes(q))||S.only&&!g.teams.some(([,p,f])=>judge(p,f).k=="good"))return"";
  return`<div class="g"><p class="s">${g.sport}, ${g.when}</p>${g.teams.map(([n,p,f],j)=>{const k=judge(p,f).k;return`<button id="g${i}-${j+1}" data-g="${i}" data-t="${j+1}" aria-pressed="${i==S.g&&j+1==S.t}"><b>${esc(n)}</b><span class="m ${k}">${N[k]}</span><span class="p">${c(p)}¢</span></button>`}).join("")}</div>`}).join("")||`<p>No games match. Try another team or sport.</p>`}
@@ -385,11 +459,12 @@ const btn=e=>e.target.closest("button");
 $("price").oninput=e=>{S.p=+e.target.value;draw()};
 $("reset").onclick=()=>{S.p=cur()[1];draw()};
 $("size").onclick=e=>{const b=btn(e);if(b){S.n+=+b.dataset.d;drawPar();($(b.id).disabled?$(b.id=="more"?"less":"more"):$(b.id)).focus()}};
+$("styles").onclick=e=>{const b=btn(e);if(b){S.st=b.dataset.y;S.picked=1;S.n=3;drawPar();$(b.id).focus()}};
 $("tabs").onclick=e=>{const b=btn(e);if(!b)return;const x=$("tabs").scrollLeft;S.sp=b.dataset.s;draw();$("tabs").scrollLeft=x;$(b.id).focus({preventScroll:true})};
 $("only").onclick=()=>{S.only=!S.only;draw()};$("q").oninput=e=>{S.q=e.target.value;drawList()};
 $("list").onclick=e=>{const b=btn(e);if(!b)return;S.g=+b.dataset.g;S.t=+b.dataset.t;S.p=cur()[1];draw();$(b.id).focus({preventScroll:true});$("tag").scrollIntoView()};
 if(G.length){const b=all.find(x=>x.k!="check")||all[0];S.g=b.g;S.t=b.t;S.p=b.p;draw()}
-else{document.querySelector(".two").innerHTML="<p class='rec'>No games to check right now. Try again closer to game time.</p>";$("games").hidden=true}
+else{drawPar();$("tag").innerHTML="<p style='padding:22px'>No games to check right now. Try again closer to game time.</p>";$("games").hidden=true}
 }</script></body></html>'''
 
 
