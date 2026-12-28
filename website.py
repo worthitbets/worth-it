@@ -394,7 +394,7 @@ select,input[type=search]{display:block;width:100%;min-height:48px;margin-top:4p
 details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;font-weight:700;padding:13px 0}details p{padding-bottom:14px}.faq{margin-top:34px}
 #log,.hl{margin-top:8px}#t-results h2+*{margin-top:12px}.sp{margin-top:40px}footer{background:var(--y);padding-block:22px}
 .near{margin:12px 0 28px;border:2px solid var(--ink);border-radius:16px;overflow:hidden;background:#fff}.near button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;text-align:left;border:0;border-radius:0;border-top:2px dashed var(--line);padding:12px 16px;font-weight:400}.near button:first-child{border-top:0}.near b{font-size:18px;display:block;line-height:1.25}
-.add{margin:0 14px 14px}.add.in{background:var(--y)}h3.sec{font-size:20px;margin:26px 0 0}
+.add{margin:0 14px 14px}.add.in{background:var(--y)}.more{width:100%;margin-top:12px}h3.sec{font-size:20px;margin:26px 0 0}
 .old li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:10px 0}
 #bar{position:sticky;bottom:0;background:var(--ink);color:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));z-index:2}#bar .w{display:flex;justify-content:space-between;align-items:center;gap:12px;line-height:1.25}#bar button{background:var(--y);color:var(--ink);border:0;flex:none}
 .x{min-height:44px;width:44px;padding:0;font-size:20px;line-height:1;border-color:var(--line);flex:none}@media(max-width:640px){.sty{grid-template-columns:1fr 1fr}}.act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.act button:only-child{grid-column:1/-1}.act .m{background:var(--ink);color:#fff}
@@ -439,6 +439,9 @@ const keep=()=>{try{localStorage.setItem("cart",JSON.stringify(cart))}catch{}};
 // big schools go first in college basketball
 const BIG=new Set("Duke Blue Devils|North Carolina Tar Heels|Kansas Jayhawks|Kentucky Wildcats|UConn Huskies|Houston Cougars|Auburn Tigers|Alabama Crimson Tide|Tennessee Volunteers|Florida Gators|Arizona Wildcats|Gonzaga Bulldogs|UCLA Bruins|USC Trojans|Michigan Wolverines|Michigan State Spartans|Indiana Hoosiers|Purdue Boilermakers|Illinois Fighting Illini|Wisconsin Badgers|Ohio State Buckeyes|Iowa Hawkeyes|Iowa State Cyclones|Baylor Bears|Texas Longhorns|Texas Tech Red Raiders|Texas A&M Aggies|Arkansas Razorbacks|LSU Tigers|Oklahoma Sooners|Oklahoma State Cowboys|Kansas State Wildcats|BYU Cougars|Virginia Cavaliers|Virginia Tech Hokies|Louisville Cardinals|Syracuse Orange|Miami Hurricanes|Florida State Seminoles|Clemson Tigers|NC State Wolfpack|Notre Dame Fighting Irish|Villanova Wildcats|St. John's Red Storm|St John's Red Storm|Marquette Golden Eagles|Creighton Bluejays|Georgetown Hoyas|Xavier Musketeers|Providence Friars|Memphis Tigers|San Diego State Aztecs|Oregon Ducks|Washington Huskies|Maryland Terrapins|Penn State Nittany Lions|Rutgers Scarlet Knights|Nebraska Cornhuskers|Minnesota Golden Gophers|Northwestern Wildcats|Georgia Bulldogs|Mississippi State Bulldogs|Ole Miss Rebels|Missouri Tigers|South Carolina Gamecocks|Vanderbilt Commodores|TCU Horned Frogs|Cincinnati Bearcats|West Virginia Mountaineers|Colorado Buffaloes|Arizona State Sun Devils|Utah Utes|Pittsburgh Panthers|Wake Forest Demon Deacons|Georgia Tech Yellow Jackets|Boston College Eagles|Stanford Cardinal|California Golden Bears|SMU Mustangs|Butler Bulldogs|Seton Hall Pirates|Saint Mary's Gaels".split("|"));
 const isBig=n=>BIG.has(n.replace(/(\w) St /,"$1 State "));
+// 0 today, 1 tomorrow, 2 later (Central time, like the game times shown)
+const ct=t=>new Date(t).toLocaleDateString("en-CA",{timeZone:"America/Chicago"}),D0=Date.parse(ct(Date.now())),day=g=>Math.max(0,Math.min(2,Math.round((Date.parse(ct(g.t))-D0)/864e5)));
+const byBig=(a,b)=>day(G[a])-day(G[b])||rank(G[a])-rank(G[b])||G[a].t-G[b].t;
 const rank=g=>g.sport=="NFL"?0:g.sport=="NBA"?1:g.sport=="College football"?2:5-[g.teams[0][0],g.teams[0][3]].filter(isBig).length;
 const N={good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news"};
 const WHY={good:"Good deal. It costs less than it should.",fair:"Fair price, but you're not getting a deal.",bad:"Costs too much. Skip it.",check:"Weirdly cheap. Look for an injury or other news first."};
@@ -453,11 +456,14 @@ function team(i,j){const[n,p0,f]=G[i].teams[j],p=S.px[i+"-"+j]??p0,k=kind(edge(p
  <ul><li>Chance to win<b>about ${Math.round(f)}%</b></li><li>$${S.bet} bet pays<b>${usd(pays(p))} if they win</b></li><li>Good deal at<b>${t?t+"¢ or less":"no price"}</b></li></ul><button class="add ${cart.some(l=>l.k==G[i].teams[j][4])?"in":""}" id="a${i}-${j}" data-a="${i}-${j}">${cart.some(l=>l.k==G[i].teams[j][4])?"In your parlay. Tap to remove":"Add to my parlay"}</button></div>`}
 function list(){const q=S.q.trim().toLowerCase();
  let L=G.map((g,i)=>i).filter(i=>(S.sport=="All"||G[i].sport==S.sport)&&(!q||G[i].teams.some(t=>(t[0]+" "+t[3]).toLowerCase().includes(q)))&&(S.show!="good"||G[i].teams.some(([,p,f])=>kind(edge(p,f))=="good")));
- if(S.show=="all")L.sort((a,b)=>rank(G[a])-rank(G[b])||G[a].t-G[b].t);
+ if(S.show=="all")L.sort(byBig);
  if(S.show=="best")L.sort((a,b)=>top(G[b])-top(G[a]));
  const O=OLD.filter(g=>(S.sport=="All"||g.sport==S.sport)&&(!q||g.names.join(" ").toLowerCase().includes(q)));
- $("list").innerHTML=`<h3 class="sec">Not started yet</h3>`+(L.map(i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f))=="good");
-  return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>`:""}</div>`}).join("")
+ const card=i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f))=="good");
+  return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>`:""}</div>`};
+ const sec=(d,name)=>{const A=L.filter(i=>day(G[i])==d);if(!A.length)return"";const all=d<2||S.later||A.length==L.length||q;
+  return`<h3 class="sec">${name}</h3>${all?A.map(card).join(""):`<button class="more" data-l="1">Show ${A.length} more ${A.length==1?"game":"games"}</button>`}`};
+ $("list").innerHTML=((S.show=="best"?L.map(card).join(""):sec(0,"Today")+sec(1,"Tomorrow")+sec(2,"Later"))
   ||`<p style="padding:20px 0">${!G.length?"No games to check right now. Try again closer to game time.":S.show=="good"?"Nothing is worth it right now. That's normal, because real deals are rare.":"No games match. Try another team or sport."}</p>`)+(O.length&&S.show!="good"?`<h3 class="sec">Already started</h3><p class="s">We only price games before they start.</p><ul class="old">${O.map(g=>`<li><b>${esc(g.names[0])} vs ${esc(g.names[1])}</b><span class="s">${esc(g.sport)}</span></li>`).join("")}</ul>`:"");bar()}
 function near(){const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:edge(t[1],t[2])})).filter(x=>x.e<6).sort((a,b)=>b.e-a.e)[0];return b?[b]:[]}).sort((a,b)=>b.e-a.e).slice(0,3);
  $("near").innerHTML=L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e)=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e)}">${N[kind(e)]}</span></button>`).join("")||`<p style="padding:14px 16px">No games to check right now.</p>`}
@@ -500,11 +506,12 @@ $("sport").innerHTML=["All",...new Set(G.map(g=>g.sport))].map(x=>`<option value
 $("sport").onchange=e=>{S.sport=e.target.value;S.open=-1;list()};$("show").onchange=e=>{S.show=e.target.value;S.open=-1;list()};$("bet").onchange=e=>setBet(e.target.value);$("q").oninput=e=>{S.q=e.target.value;list()};
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b){history.replaceState(null,"","#"+b.dataset.v);tab()}};
 $("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,j,d,a}=b.dataset;
+ if(b.dataset.l){S.later=true;list();return}
  if(a){toggle(...a.split("-").map(Number));$("a"+a)?.focus({preventScroll:true});return}
  if(o!=null){const was=b.getBoundingClientRect().top;S.open=S.open==+o?-1:+o;list();const n=$("o"+o);scrollBy(0,n.getBoundingClientRect().top-was);n.focus({preventScroll:true});return}
  const k=i+"-"+j,p=S.px[k]??G[i].teams[j][1];if(d=="0")delete S.px[k];else S.px[k]=Math.max(1,Math.min(99,(+d>0?Math.floor(p):Math.ceil(p))+ +d));list();$(b.id||"d"+k).focus({preventScroll:true})};
 $("sty").onclick=e=>{const b=e.target.closest("button");if(b){S.st=b.dataset.y;S.msg="";par();bar();$(b.id).focus()}};
-$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";$("sport").value="All";S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;list();$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
+$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";$("sport").value="All";S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;if(day(G[S.open])==2)S.later=true;list();$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
 $("barb").onclick=()=>{S.st="Mine";S.msg="";par();go("parlays")};
 $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=b.dataset;
  if(r!=null){S.undo=cart.slice();S.msg=`Took out ${esc(cart[r].n)}.`;cart.splice(+r,1);if(!cart.length)S.msg="";return changed()}
@@ -513,7 +520,7 @@ $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=
  else if(x=="fix"){const w=cart.filter(l=>!RES[l.k]&&l.t>Date.now()).sort((a,b)=>val(a)-val(b))[0],a=stats(cart);S.undo=cart.slice();cart=cart.filter(l=>l!=w);const z=stats(cart);
   S.msg=`Took out ${esc(w.n)}. Your chance went from ${pct(a.f)} to ${pct(z.f)}, and the payout went from ${usd(a.win)} to ${usd(z.win)}.`;changed()}};
 $("par").onchange=e=>{const id=e.target.id;if(id=="n"){S.n=+e.target.value;par()}else setBet(e.target.value);$(id).focus()};
-addEventListener("hashchange",tab);$("bet").innerHTML=bets();S.open=G.map((g,i)=>i).sort((a,b)=>rank(G[a])-rank(G[b])||G[a].t-G[b].t)[0]??-1;near();list();par();tab();
+addEventListener("hashchange",tab);$("bet").innerHTML=bets();S.open=G.map((g,i)=>i).sort(byBig)[0]??-1;near();list();par();tab();
 }</script></body></html>'''
 
 
