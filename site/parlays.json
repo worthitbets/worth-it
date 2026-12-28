@@ -1,0 +1,122 @@
+[
+ {
+  "date": "2026-12-27",
+  "made": "2026-12-28T00:45:58+00:00",
+  "style": "Safer",
+  "n": 3,
+  "tracked": true,
+  "result": "",
+  "legs": [
+   {
+    "team": "Jacksonville Jaguars",
+    "opponent": "Dallas Cowboys",
+    "sport": "NFL",
+    "ticker": "KXNFLGAME-26DEC27JACDAL-JAC",
+    "start": "2026-12-28T01:20:00+00:00",
+    "price": 61.0,
+    "worth": 60.98,
+    "result": ""
+   },
+   {
+    "team": "Denver Nuggets",
+    "opponent": "Indiana Pacers",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC27INDDEN-DEN",
+    "start": "2026-12-28T01:10:00+00:00",
+    "price": 82.0,
+    "worth": 80.78,
+    "result": ""
+   },
+   {
+    "team": "Philadelphia 76ers",
+    "opponent": "Los Angeles Clippers",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC27PHILAC-PHI",
+    "start": "2026-12-28T02:10:00+00:00",
+    "price": 81.0,
+    "worth": 78.23,
+    "result": ""
+   }
+  ]
+ },
+ {
+  "date": "2026-12-27",
+  "made": "2026-12-28T00:45:58+00:00",
+  "style": "Balanced",
+  "n": 3,
+  "tracked": true,
+  "result": "",
+  "legs": [
+   {
+    "team": "Jacksonville Jaguars",
+    "opponent": "Dallas Cowboys",
+    "sport": "NFL",
+    "ticker": "KXNFLGAME-26DEC27JACDAL-JAC",
+    "start": "2026-12-28T01:20:00+00:00",
+    "price": 61.0,
+    "worth": 60.98,
+    "result": ""
+   },
+   {
+    "team": "Memphis Grizzlies",
+    "opponent": "Los Angeles Lakers",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC27MEMLAL-MEM",
+    "start": "2026-12-28T02:10:00+00:00",
+    "price": 53.0,
+    "worth": 51.93,
+    "result": ""
+   },
+   {
+    "team": "Minnesota Timberwolves",
+    "opponent": "Golden State Warriors",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC27MINGSW-MIN",
+    "start": "2026-12-28T01:40:00+00:00",
+    "price": 50.0,
+    "worth": 49.06,
+    "result": ""
+   }
+  ]
+ },
+ {
+  "date": "2026-12-27",
+  "made": "2026-12-28T00:45:58+00:00",
+  "style": "Long shot",
+  "n": 3,
+  "tracked": true,
+  "result": "",
+  "legs": [
+   {
+    "team": "Dallas Cowboys",
+    "opponent": "Jacksonville Jaguars",
+    "sport": "NFL",
+    "ticker": "KXNFLGAME-26DEC27JACDAL-DAL",
+    "start": "2026-12-28T01:20:00+00:00",
+    "price": 40.0,
+    "worth": 38.08,
+    "result": ""
+   },
+   {
+    "team": "Los Angeles Clippers",
+    "opponent": "Philadelphia 76ers",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC27PHILAC-LAC",
+    "start": "2026-12-28T02:10:00+00:00",
+    "price": 20.0,
+    "worth": 18.59,
+    "result": ""
+   },
+   {
+    "team": "Indiana Pacers",
+    "opponent": "Denver Nuggets",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC27INDDEN-IND",
+    "start": "2026-12-28T01:10:00+00:00",
+    "price": 19.0,
+    "worth": 17.03,
+    "result": ""
+   }
+  ]
+ }
+]
