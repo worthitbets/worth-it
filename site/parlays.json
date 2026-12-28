@@ -5,7 +5,7 @@
   "style": "Safer",
   "n": 3,
   "tracked": true,
-  "result": "",
+  "result": "hit",
   "legs": [
    {
     "team": "Jacksonville Jaguars",
@@ -15,7 +15,7 @@
     "start": "2026-12-28T01:20:00+00:00",
     "price": 61.0,
     "worth": 60.98,
-    "result": ""
+    "result": "won"
    },
    {
     "team": "Denver Nuggets",
@@ -25,7 +25,7 @@
     "start": "2026-12-28T01:10:00+00:00",
     "price": 82.0,
     "worth": 80.78,
-    "result": ""
+    "result": "won"
    },
    {
     "team": "Philadelphia 76ers",
@@ -35,7 +35,7 @@
     "start": "2026-12-28T02:10:00+00:00",
     "price": 81.0,
     "worth": 78.23,
-    "result": ""
+    "result": "won"
    }
   ]
  },
@@ -45,7 +45,7 @@
   "style": "Balanced",
   "n": 3,
   "tracked": true,
-  "result": "",
+  "result": "miss",
   "legs": [
    {
     "team": "Jacksonville Jaguars",
@@ -55,7 +55,7 @@
     "start": "2026-12-28T01:20:00+00:00",
     "price": 61.0,
     "worth": 60.98,
-    "result": ""
+    "result": "won"
    },
    {
     "team": "Memphis Grizzlies",
@@ -65,7 +65,7 @@
     "start": "2026-12-28T02:10:00+00:00",
     "price": 53.0,
     "worth": 51.93,
-    "result": ""
+    "result": "lost"
    },
    {
     "team": "Minnesota Timberwolves",
@@ -75,7 +75,7 @@
     "start": "2026-12-28T01:40:00+00:00",
     "price": 50.0,
     "worth": 49.06,
-    "result": ""
+    "result": "lost"
    }
   ]
  },
@@ -85,7 +85,7 @@
   "style": "Long shot",
   "n": 3,
   "tracked": true,
-  "result": "",
+  "result": "miss",
   "legs": [
    {
     "team": "Dallas Cowboys",
@@ -95,7 +95,7 @@
     "start": "2026-12-28T01:20:00+00:00",
     "price": 40.0,
     "worth": 38.08,
-    "result": ""
+    "result": "lost"
    },
    {
     "team": "Los Angeles Clippers",
@@ -105,7 +105,7 @@
     "start": "2026-12-28T02:10:00+00:00",
     "price": 20.0,
     "worth": 18.59,
-    "result": ""
+    "result": "lost"
    },
    {
     "team": "Indiana Pacers",
@@ -115,6 +115,226 @@
     "start": "2026-12-28T01:10:00+00:00",
     "price": 19.0,
     "worth": 17.03,
+    "result": "lost"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-28",
+  "made": "2026-12-28T18:00:31+00:00",
+  "style": "Safer",
+  "n": 3,
+  "tracked": true,
+  "result": "",
+  "legs": [
+   {
+    "team": "Phoenix Suns",
+    "opponent": "Golden State Warriors",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC28GSWPHX-PHX",
+    "start": "2026-12-29T02:10:00+00:00",
+    "price": 76.0,
+    "worth": 75.43,
+    "result": ""
+   },
+   {
+    "team": "Tarleton State Texans",
+    "opponent": "West Florida Argonauts",
+    "sport": "College basketball",
+    "ticker": "KXNCAAMBGAME-26DEC28UWFLTARL-TARL",
+    "start": "2026-12-29T01:00:00+00:00",
+    "price": 77.0,
+    "worth": 76.32,
+    "result": ""
+   },
+   {
+    "team": "Mississippi St Bulldogs",
+    "opponent": "Campbell Fighting Camels",
+    "sport": "College basketball",
+    "ticker": "KXNCAAMBGAME-26DEC28CAMPMSST-MSST",
+    "start": "2026-12-29T00:30:00+00:00",
+    "price": 95.0,
+    "worth": 92.83,
+    "result": ""
+   },
+   {
+    "team": "Boston Celtics",
+    "opponent": "Cleveland Cavaliers",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC28CLEBOS-BOS",
+    "start": "2026-12-29T01:10:00+00:00",
+    "price": 78.0,
+    "worth": 77.06,
+    "result": ""
+   },
+   {
+    "team": "Detroit Lions",
+    "opponent": "New York Giants",
+    "sport": "NFL",
+    "ticker": "KXNFLGAME-26DEC28NYGDET-DET",
+    "start": "2026-12-29T01:15:00+00:00",
+    "price": 74.0,
+    "worth": 73.19,
+    "result": ""
+   },
+   {
+    "team": "Washington Huskies",
+    "opponent": "Cornell Big Red",
+    "sport": "College basketball",
+    "ticker": "KXNCAAMBGAME-26DEC28CORWASH-WASH",
+    "start": "2026-12-29T03:00:00+00:00",
+    "price": 93.0,
+    "worth": 90.5,
+    "result": ""
+   },
+   {
+    "team": "Central Arkansas Bears",
+    "opponent": "Stetson Hatters",
+    "sport": "College basketball",
+    "ticker": "KXNCAAMBGAME-26DEC28STETCARK-CARK",
+    "start": "2026-12-29T00:30:00+00:00",
+    "price": 91.0,
+    "worth": 88.3,
+    "result": ""
+   },
+   {
+    "team": "Old Dominion Monarchs",
+    "opponent": "Charleston Southern Buccaneers",
+    "sport": "College basketball",
+    "ticker": "KXNCAAMBGAME-26DEC28CHSOODU-ODU",
+    "start": "2026-12-28T22:00:00+00:00",
+    "price": 88.0,
+    "worth": 85.53,
+    "result": ""
+   },
+   {
+    "team": "Arizona Wildcats",
+    "opponent": "Duke Blue Devils",
+    "sport": "College football",
+    "ticker": "KXNCAAFGAME-26DEC28DUKEARIZ-ARIZ",
+    "start": "2026-12-28T22:00:00+00:00",
+    "price": 79.0,
+    "worth": 77.23,
+    "result": ""
+   },
+   {
+    "team": "Denver Nuggets",
+    "opponent": "Minnesota Timberwolves",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC28MINDEN-DEN",
+    "start": "2026-12-29T03:40:00+00:00",
+    "price": 67.0,
+    "worth": 65.88,
+    "result": ""
+   }
+  ]
+ },
+ {
+  "date": "2026-12-28",
+  "made": "2026-12-28T18:00:31+00:00",
+  "style": "Long shot",
+  "n": 3,
+  "tracked": true,
+  "result": "",
+  "legs": [
+   {
+    "team": "New Orleans Pelicans",
+    "opponent": "Toronto Raptors",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC28NOPTOR-NOP",
+    "start": "2026-12-29T00:40:00+00:00",
+    "price": 40.0,
+    "worth": 38.85,
+    "result": ""
+   },
+   {
+    "team": "Minnesota Timberwolves",
+    "opponent": "Denver Nuggets",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC28MINDEN-MIN",
+    "start": "2026-12-29T03:40:00+00:00",
+    "price": 34.0,
+    "worth": 32.98,
+    "result": ""
+   },
+   {
+    "team": "Virginia Tech Hokies",
+    "opponent": "Army Black Knights",
+    "sport": "College football",
+    "ticker": "KXNCAAFGAME-26DEC28ARMYVT-VT",
+    "start": "2026-12-28T19:00:00+00:00",
+    "price": 32.0,
+    "worth": 30.32,
+    "result": ""
+   },
+   {
+    "team": "New York Giants",
+    "opponent": "Detroit Lions",
+    "sport": "NFL",
+    "ticker": "KXNFLGAME-26DEC28NYGDET-NYG",
+    "start": "2026-12-29T01:15:00+00:00",
+    "price": 27.0,
+    "worth": 25.21,
+    "result": ""
+   },
+   {
+    "team": "West Florida Argonauts",
+    "opponent": "Tarleton State Texans",
+    "sport": "College basketball",
+    "ticker": "KXNCAAMBGAME-26DEC28UWFLTARL-UWFL",
+    "start": "2026-12-29T01:00:00+00:00",
+    "price": 23.0,
+    "worth": 21.43,
+    "result": ""
+   },
+   {
+    "team": "Golden State Warriors",
+    "opponent": "Phoenix Suns",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC28GSWPHX-GSW",
+    "start": "2026-12-29T02:10:00+00:00",
+    "price": 25.0,
+    "worth": 22.73,
+    "result": ""
+   },
+   {
+    "team": "Cleveland Cavaliers",
+    "opponent": "Boston Celtics",
+    "sport": "NBA",
+    "ticker": "KXNBAGAME-26DEC28CLEBOS-CLE",
+    "start": "2026-12-29T01:10:00+00:00",
+    "price": 23.0,
+    "worth": 20.85,
+    "result": ""
+   },
+   {
+    "team": "Duke Blue Devils",
+    "opponent": "Arizona Wildcats",
+    "sport": "College football",
+    "ticker": "KXNCAAFGAME-26DEC28DUKEARIZ-DUKE",
+    "start": "2026-12-28T22:00:00+00:00",
+    "price": 22.0,
+    "worth": 19.67,
+    "result": ""
+   },
+   {
+    "team": "Charleston Southern Buccaneers",
+    "opponent": "Old Dominion Monarchs",
+    "sport": "College basketball",
+    "ticker": "KXNCAAMBGAME-26DEC28CHSOODU-CHSO",
+    "start": "2026-12-28T22:00:00+00:00",
+    "price": 13.0,
+    "worth": 11.4,
+    "result": ""
+   },
+   {
+    "team": "Stetson Hatters",
+    "opponent": "Central Arkansas Bears",
+    "sport": "College basketball",
+    "ticker": "KXNCAAMBGAME-26DEC28STETCARK-STET",
+    "start": "2026-12-29T00:30:00+00:00",
+    "price": 10.0,
+    "worth": 8.4,
     "result": ""
    }
   ]
