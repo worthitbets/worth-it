@@ -9,6 +9,7 @@ import json, os, threading, time, urllib.error, urllib.parse
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from statistics import median
+from pathlib import Path
 import website as W
 
 KEY = os.environ.get("ODDS_API_KEY", "").strip()
@@ -21,6 +22,9 @@ OTHER_USE = 200         # credits a day left alone for the main website
 FRESH = 100             # seconds before live sportsbook odds are too old to use
 SETTLE = 75             # seconds to wait after a score changes
 GOOD, TOO_GOOD = 2.0, 8.0   # live needs a bigger edge than before a game
+
+# Private storage on Railway (a Volume). Our own score history lives here, never in the public GitHub files.
+DISK = Path(os.environ["RAILWAY_VOLUME_MOUNT_PATH"]) if os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") else None
 
 lock = threading.Lock()
 games = {}              # game id -> everything we know about it
@@ -60,6 +64,23 @@ def schedule():
                 k = W.match(e, events)
                 if k: g["tick"] = {team: m["ticker"] for team, m in k.items()}
     for i in [i for i, g in games.items() if g["start"] < now() - 8 * 3600]: del games[i]
+
+
+def save_scores():
+    """Once a day, add the last few days of final scores to our own history. Costs 2 credits a sport."""
+    if not DISK or (state["left"] or 0) < 1000: return
+    f = DISK / "scores.json"
+    try: book = json.loads(f.read_text(encoding="utf-8"))
+    except FileNotFoundError: book = dict(saved=0, games={})
+    state["scores"] = len(book["games"])
+    if now() - book["saved"] < 20 * 3600: return
+    for sport, okey, _ in W.SPORTS:
+        for e in ask(f"{okey}/scores?daysFrom=3&dateFormat=iso"):
+            if e.get("completed") and len(e.get("scores") or []) == 2:
+                book["games"][e["id"]] = [sport, e["commence_time"], e["home_team"], e["away_team"], {x["name"]: x["score"] for x in e["scores"]}]
+    book["saved"] = now()
+    new = f.with_suffix(".new"); new.write_text(json.dumps(book), encoding="utf-8"); new.replace(f)
+    state["scores"] = len(book["games"])
 
 
 def pace():
@@ -213,7 +234,10 @@ def worker():
     last = dict(events=0.0, kalshi=0.0); turn = {}
     while True:
         try:
-            if now() - last["events"] > 300: last["events"] = now(); schedule()
+            if now() - last["events"] > 300:
+                last["events"] = now(); schedule()
+                try: save_scores()
+                except (OSError, ValueError, KeyError) as e: print("Couldn't save scores:", type(e).__name__)
             live = sorted({g["okey"] for g in games.values() if is_live(g)})
             even = pace()
             state["note"] = "No games on right now" if not live else "Out of credits for now, live is paused" if even is None else "Watching: " + ", ".join(f"{next(s[0] for s in SPORTS if s[1] == k)} every {wait_for(k, even):.0f} seconds" for k in live)
@@ -237,7 +261,7 @@ class Page(BaseHTTPRequestHandler):
         elif path == "/calls.json": body = state.get("calls") or b"[]"
         elif path in ("/", "/health"):
             body = json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"], used_today=state["start"] - (state["left"] or 0) if state["start"] else 0,
-                games_today=len(games), live=sum(map(is_live, games.values())), matched=sum(bool(g["tick"]) for g in games.values()))).encode()
+                private_storage=bool(DISK), scores_saved=state.get("scores", 0), games_today=len(games), live=sum(map(is_live, games.values())), matched=sum(bool(g["tick"]) for g in games.values()))).encode()
         else: self.send_error(404); return
         self.send_response(200)
         for k, v in {"Content-Type": "application/json; charset=utf-8", "Content-Length": str(len(body)), "Cache-Control": "no-store",

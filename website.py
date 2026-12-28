@@ -639,12 +639,14 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer;min-height:
 header{background:var(--y);padding-block:16px 0}
 .logo{display:inline-block;font-weight:900;font-stretch:115%;font-size:22px;background:var(--red);color:#fff;padding:4px 12px;border-radius:8px;transform:rotate(-2deg)}
 h1{font-size:clamp(36px,9vw,60px);margin:18px 0 8px}
-.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:20px}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:20px}
 .tabs button{border-bottom:0;border-radius:12px 12px 0 0;min-height:54px;padding:0 4px;background:#ffeb80}.tabs [aria-selected=true]{background:var(--paper)}
 main{padding-block:26px 48px}
 .go2{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:var(--ink)}.t .go2{margin:0 14px 8px}
 .how{background:#fff;border:2px solid var(--ink);border-radius:16px;padding:18px;margin-bottom:20px}.how ol{margin:12px 0 14px;padding:0;list-style:none;counter-reset:n;display:grid;gap:10px}.how li{counter-increment:n;display:flex;gap:12px;align-items:center}.how li::before{content:counter(n);flex:none;width:34px;height:34px;border-radius:50%;background:var(--y);font-weight:900;display:grid;place-items:center}.how h2{font-size:26px}
 .sports{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.sports [aria-pressed=true]{background:var(--y)}
+.plan{background:#fff;border:2px solid var(--line);border-radius:16px;padding:18px;margin:16px 0}.plan.pp{border-color:var(--ink)}.plan h3{font-size:24px;font-weight:900}.plan li{padding:10px 0;border-top:2px dashed var(--line)}.plan li:first-child{border-top:0}.plan li b{display:block}
+.nextl{background:#fff;border:2px solid var(--line);border-radius:14px;padding:14px 16px}
 #fresh{position:sticky;top:0;z-index:3;background:var(--red);color:#fff}#fresh.calm{background:var(--ink)}#fresh .w{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:10px;line-height:1.3}#fresh button{flex:none;border:0;background:#fff;color:var(--ink)}
 .new{display:inline-block;background:var(--y);border-radius:6px;padding:0 8px;font-size:14px;font-weight:800;margin-left:8px;vertical-align:2px}
 .key{display:grid;gap:8px;background:#fff;border:2px solid var(--line);border-radius:14px;padding:16px;margin-bottom:20px}.key li{display:flex;gap:10px;align-items:center}
@@ -692,7 +694,7 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 </style></head><body>
 <div id="fresh" role="status" hidden><div class="w"><b id="freshm"></b><button id="freshb">See it</button></div></div>
 <header><div class="w"><span class="logo">Worth It?</span><h1>Is that bet a good deal?</h1><p>Tap a game. We'll tell you if the price is worth it. <b>Checked @@TIME@@.</b></p>
-<div class="tabs" role="tablist"><button role="tab" id="tab-games" data-v="games">Games</button><button role="tab" id="tab-parlays" data-v="parlays">Parlays</button><button role="tab" id="tab-results" data-v="results">Results</button></div></div></header>
+<div class="tabs" role="tablist"><button role="tab" id="tab-games" data-v="games">Games</button><button role="tab" id="tab-parlays" data-v="parlays">Parlays</button><button role="tab" id="tab-results" data-v="results">Results</button><button role="tab" id="tab-pro" data-v="pro">Pro</button></div></div></header>
 <main class="w">
 <section id="t-games" role="tabpanel" aria-labelledby="tab-games">
 <div class="how" id="how" hidden><h2>How it works</h2><ol><li>Pick a game.</li><li>See if the price is good.</li><li>Check the price on Kalshi before you do anything.</li></ol><button id="howb">Got it</button></div>
@@ -703,6 +705,10 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 <input type="search" id="q" placeholder="Or type a team" aria-label="Type a team"><div id="list"></div></section>
 <section id="t-parlays" role="tabpanel" aria-labelledby="tab-parlays"><h2>Parlays</h2><p>A parlay is a few bets in one. <b>All of them have to win.</b></p>
 <div class="sty" id="sty"></div><div id="par"></div></section>
+<section id="t-pro" role="tabpanel" aria-labelledby="tab-pro"><h2>Worth It? Pro</h2><p>Coming soon. Here's what we're building.</p>
+<div class="plan pp"><h3>Pro</h3><ul><li><b>Alerts</b>Get told when a bet turns Worth it, even with the site closed.</li><li><b>Live games</b>See when Kalshi overreacts to a big play. Free while we test it.</li><li><b>My bets</b>Save the bets you made and see how you're really doing.</li></ul></div>
+<div class="plan"><h3>Free</h3><ul><li><b>Prices before the game</b>See if a Kalshi price is good before it starts.</li><li><b>Parlay builder</b>Build one, fix it and run it 100 times.</li><li><b>Our results</b>Every win and every miss.</li></ul></div>
+<p>If you gave us your email, you're on the list. We'll tell you when Pro opens.</p><p class="s" style="margin-top:10px">Pro won't promise wins. It helps you find better prices, and good prices still lose a lot.</p></section>
 <section id="t-results" role="tabpanel" aria-labelledby="tab-results"><h2>Parlays that hit</h2>@@HITS@@<p class="s">We lock in one parlay of each kind every day, usually 3 picks, and count every one, win or lose. Payouts are estimates.</p>
 <h2 class="sp">Single bets we called Worth it</h2><div class="st">@@STATS@@</div><p class="s">Still testing. A short winning streak proves nothing.</p><ul id="log">@@HIST@@</ul></section>
 @@SIGNUP@@<section class="faq"><h2>Questions</h2>
@@ -848,7 +854,7 @@ async function share(b){const L=legsNow(),{f,win}=stats(L),url=location.origin+l
  try{if(navigator.share)await navigator.share({text,url});else{await navigator.clipboard.writeText(text+" "+url);b.textContent="Copied. Paste it in a text"}}catch(e){if(e.name!="AbortError")b.textContent="Couldn't share. Try a screenshot"}}
 const bets=()=>[...new Set([5,10,20,50,100,S.bet])].sort((a,b)=>a-b).map(b=>`<option value="${b}"${b==S.bet?" selected":""}>$${b}</option>`).join("");
 function setBet(v){S.bet=+v;try{localStorage.setItem("bet",v)}catch{}$("bet").innerHTML=bets();near();list();par();bar()}
-function tab(){const v=["parlays","results"].find(x=>"#"+x==location.hash)||"games";for(const x of["games","parlays","results"]){$("t-"+x).hidden=x!=v;$("tab-"+x).setAttribute("aria-selected",x==v)}bar()}
+function tab(){const v=["parlays","results","pro"].find(x=>"#"+x==location.hash)||"games";for(const x of["games","parlays","results","pro"]){$("t-"+x).hidden=x!=v;$("tab-"+x).setAttribute("aria-selected",x==v)}bar()}
 const go=v=>{history.replaceState(null,"","#"+v);tab();scrollTo(0,0)};
 const order=["NFL","NBA","College football","College basketball"],sports=()=>$("sport").innerHTML=["All",...order.filter(x=>G.some(g=>g.sport==x)),...new Set(G.map(g=>g.sport).filter(x=>!order.includes(x)))].map((x,i)=>`<button id="sp${i}" data-s="${esc(x)}" aria-pressed="${x==S.sport}">${x=="All"?"All sports":esc(x)}</button>`).join("");sports();
 $("sport").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport=b.dataset.s;S.open=-1;S.more=false;sports();$(b.id).focus();list()};$("show").onchange=e=>{S.show=e.target.value;S.open=-1;S.more=false;list()};$("bet").onchange=e=>setBet(e.target.value);$("q").oninput=e=>{S.q=e.target.value;list()};
@@ -896,12 +902,14 @@ const J=$("join");if(J){
 const LN={wait:"Wait",good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news",none:"No price"};
 const ago=t=>{const s=Math.max(0,Math.round((Date.now()-t)/1e3));return s<90?s+" seconds ago":Math.round(s/60)+" minutes ago"};
 let LV=null;
-function drawLive(){const box=$("live");if(!LV||!Array.isArray(LV.games)||!LV.games.length){box.hidden=true;return}
+function drawLive(){const box=$("live");if(!LV||!Array.isArray(LV.games)||!LV.games.length){
+  const n=LIVE_AT&&ALL.filter(g=>(g.sport=="NFL"||g.sport=="NBA")&&g.t>Date.now()&&g.t<Date.now()+864e5).sort((a,b)=>a.t-b.t)[0];box.hidden=!n;
+  if(n)box.innerHTML=`<p class="nextl"><b>Next live game:</b> ${esc(n.teams[0][0])} vs ${esc(n.teams[0][3])}, ${esc(n.when)}</p>`;return}
  const old=Date.now()-LV.t>18e4;box.hidden=false;
  box.innerHTML=`<h2><span class="dot"></span>Live now</h2><p class="s">${old?"Live prices are paused right now. Don't trust these.":`Checked ${ago(LV.t)}. Live prices move fast, so look at Kalshi before you do anything.`}</p>`+LV.games.map(g=>`<div class="lv"><div class="hd"><span>${esc(g.sport)}</span><span>${g.odds?`Sportsbooks: ${ago(+g.odds)}`:"Waiting on sportsbooks"}</span></div>${g.teams.map(t=>{const k=old?"none":LN[t.k]?t.k:"none";return`<div class="tm"><span><b>${esc(t.n)}</b><span class="s">${t.p==null?"No Kalshi price":`${c(+t.p)}¢ now${t.w==null?"":`, worth ${Math.round(+t.w)}¢`}`}</span></span><span class="sc">${t.s==null?"":esc(t.s)}</span><span class="chip ${k=="none"?"fair":k}">${LN[k]}</span></div>`}).join("")}${g.news&&!old?`<p class="news">${esc(g.news)}</p>`:""}</div>`).join("")}
 async function pull(){if(!LIVE_AT||document.hidden)return;try{const r=await fetch(LIVE_AT+"/live.json",{cache:"no-store"});if(r.ok)LV=await r.json()}catch{}drawLive();
  if(LV&&Date.now()-LV.t<18e4)for(const g of LV.games||[])for(const t of g.teams){const k=g.id+t.n;if(t.k!="good"){TOLD.delete(k);continue}if(!TOLD.has(k)){TOLD.add(k);tell(`Live: ${t.n} just became Worth it at ${c(+t.p)}¢`,"See it",()=>{go("games");$("live").scrollIntoView({block:"start"})})}}}
-if(LIVE_AT){pull();setInterval(pull,15e3);document.addEventListener("visibilitychange",pull)}
+if(LIVE_AT){drawLive();pull();setInterval(pull,15e3);document.addEventListener("visibilitychange",pull)}
 }</script></body></html>'''
 
 
