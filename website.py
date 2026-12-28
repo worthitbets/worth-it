@@ -662,7 +662,7 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 .old li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:10px 0}
 #bar{position:sticky;bottom:0;background:var(--ink);color:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));z-index:2}#bar .w{display:flex;justify-content:space-between;align-items:center;gap:12px;line-height:1.25}#bar button{background:var(--y);color:var(--ink);border:0;flex:none}
 .x{min-height:44px;width:44px;padding:0;font-size:20px;line-height:1;border-color:var(--line);flex:none}@media(max-width:640px){.sty{grid-template-columns:1fr 1fr}}.act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.act button:only-child{grid-column:1/-1}.act .m{background:var(--ink);color:#fff}
-.g .seg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 14px 12px}.seg3 button{padding:0 2px;font-size:14px}.seg3 [aria-pressed=true]{background:var(--y)}
+.g .seg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 14px 12px}.seg3 button{padding:0 2px;font-size:14px}.seg3 [aria-pressed=true]{background:var(--y)}.hot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--red);margin-left:6px}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ln{padding:0 14px 16px}.ln li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;border-top:2px dashed var(--line);padding:10px 0}.ln li:first-child{border-top:0}
 #live{margin-bottom:30px}.lv{background:#fff;border:2px solid var(--ink);border-radius:16px;margin-top:12px;overflow:hidden}.lv .hd{display:flex;justify-content:space-between;gap:10px;padding:12px 16px 4px;font-size:15px;color:var(--soft)}
 .lv .tm{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 16px;border-top:2px dashed var(--line)}.lv .tm b{font-size:19px;line-height:1.2;display:block}.lv .sc{font-size:28px;font-weight:900}.lv .news{background:var(--y);padding:10px 16px;font-weight:700}
@@ -684,7 +684,7 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 <main class="w">
 <section id="t-games" role="tabpanel" aria-labelledby="tab-games">
 <ul class="key"><li><span class="chip good">Worth it</span>Costs less than it should.</li><li><span class="chip fair">Close call</span>Fair price, but no deal.</li><li><span class="chip bad">Not worth it</span>Costs too much. Skip it.</li></ul>
-<div id="live" hidden></div><h2>Closest to a good deal</h2><div class="near" id="near"></div>
+<div id="live" hidden></div><h2 id="nearh">Closest to a good deal</h2><div class="near" id="near"></div>
 <h2>Pick a game</h2>
 <div class="f"><label>Sport<select id="sport"></select></label><label>Show me<select id="show"><option value="all">Big games first</option><option value="soon">Starting soonest</option><option value="best">Best prices first</option><option value="good">Only Worth it</option></select></label><label>Your bet<select id="bet"></select></label></div>
 <input type="search" id="q" placeholder="Or type a team" aria-label="Type a team"><div id="list"></div></section>
@@ -748,21 +748,26 @@ function why(g){const row=([d,o,u,t])=>`<li><span>${d}, ${esc(o)}</span><b class
  <div class="two" style="margin-top:14px">${cases(g).map(([n,L])=>`<div class="case"><h4>Case for ${esc(n)}</h4>${L.map(x=>`<p>${x}</p>`).join("")}</div>`).join("")}</div>
  <p style="margin-top:12px"><b>Bottom line:</b> everyone can see these scores, so they're already in the price. ${k>=6?"The price looks weirdly cheap, so check the news.":k>=1?"One side still looks like a good deal.":"Neither side is a good deal right now."}</p></div>`}
 const gp=i=>S.grp&&(G[i].lines||[]).some(l=>l[3]==S.grp)?S.grp:"winner";
-const segs=i=>G[i].lines?`<div class="seg3">${[["winner","Winner"],["spread","Spread"],["total","Over/Under"]].map(([k,n])=>`<button id="k${i}${k}" data-k="${k}" data-g="${i}" aria-pressed="${gp(i)==k}"${k!="winner"&&!G[i].lines.some(l=>l[3]==k)?" disabled style='opacity:.4'":""}>${n}</button>`).join("")}</div>`:"";
+const segs=i=>G[i].lines?`<div class="seg3">${[["winner","Winner"],["spread","Spread"],["total","Over/Under"]].map(([k,n])=>`<button id="k${i}${k}" data-k="${k}" data-g="${i}" aria-pressed="${gp(i)==k}"${k!="winner"&&!G[i].lines.some(l=>l[3]==k)?" disabled style='opacity:.4'":""}>${n}${deals(G[i]).some(d=>d[3]==k)?'<i class="hot" aria-hidden="true"></i><span class="vh"> has a Worth it price</span>':""}</button>`).join("")}</div>`:"";
 const lines=(i,k)=>{const L=G[i].lines.filter(l=>l[3]==k).sort((a,b)=>edge(b[1],b[2])-edge(a[1],a[2])).slice(0,8);
  return`<div class="ln"><p class="s" style="padding-bottom:8px">${k=="spread"?"Minus means they have to win by more than that. Plus means they can lose by less than that, or win.":"Both teams' points added together."} Best prices first.</p><ul>${L.map(([n,p,f])=>{const q=kind(edge(p,f),p),t=target(f);return`<li><span><b>${esc(n)}</b><br><span class="s">${t?`Good deal at ${t}¢ or less`:"Worth about "+Math.round(f)+"¢"}</span></span><b>${c(p)}¢</b><span class="chip ${q}">${N[q]}</span></li>`}).join("")}</ul></div>`};
+const deals=g=>[...g.teams.map(t=>[t[0],t[1],t[2],"winner"]),...(g.lines||[])].filter(([,p,f])=>kind(edge(p,f),p)=="good").sort((a,b)=>edge(b[1],b[2])-edge(a[1],a[2]));
+const jump=i=>{const d=G[i]&&deals(G[i])[0];if(d)S.grp=d[3]};
 function list(){const q=S.q.trim().toLowerCase();
- let L=G.map((g,i)=>i).filter(i=>(S.sport=="All"||G[i].sport==S.sport)&&(!q||G[i].teams.some(t=>(t[0]+" "+t[3]).toLowerCase().includes(q)))&&(S.show!="good"||G[i].teams.some(([,p,f])=>kind(edge(p,f),p)=="good")));
+ let L=G.map((g,i)=>i).filter(i=>(S.sport=="All"||G[i].sport==S.sport)&&(!q||G[i].teams.some(t=>(t[0]+" "+t[3]).toLowerCase().includes(q)))&&(S.show!="good"||deals(G[i]).length));
  if(S.show=="all")L.sort(byBig);
  if(S.show=="best")L.sort((a,b)=>top(G[b])-top(G[a]));
  const O=OLD.filter(g=>(S.sport=="All"||g.sport==S.sport)&&(!q||g.names.join(" ").toLowerCase().includes(q)));
- const card=i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f),p)=="good");
+ const card=i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=deals(g).length;
   return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?segs(i)+(gp(i)!="winner"?lines(i,gp(i)):`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>`)+`${g.why?`<button class="whyb" id="w${i}" data-w="${i}" aria-expanded="${S.why==i}">${S.why==i?"Hide past scores":"Why? See past scores"}</button>${S.why==i?why(g):""}`:""}`:""}</div>`};
  const sec=(d,name)=>{const A=L.filter(i=>day(G[i])==d);if(!A.length)return"";const all=d<2||S.later||A.length==L.length||q;
   return`<h3 class="sec">${name}</h3>${all?A.map(card).join(""):`<button class="more" data-l="1">Show ${A.length} more ${A.length==1?"game":"games"}</button>`}`};
  $("list").innerHTML=((S.show=="best"?L.map(card).join(""):sec(0,"Today")+sec(1,"Tomorrow")+sec(2,"Later"))
   ||`<p style="padding:20px 0">${!G.length?"No games to check right now. Try again closer to game time.":S.show=="good"?"Nothing is worth it right now. That's normal, because real deals are rare.":"No games match. Try another team or sport."}</p>`)+(O.length&&S.show!="good"?`<h3 class="sec">Already started</h3><p class="s">We only price games before they start.</p><ul class="old">${O.map(g=>`<li><b>${esc(g.names[0])} vs ${esc(g.names[1])}</b><span class="s">${esc(g.sport)}</span></li>`).join("")}</ul>`:"");bar()}
-function near(){const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:edge(t[1],t[2])})).filter(x=>x.e<6).sort((a,b)=>b.e-a.e)[0];return b?[b]:[]}).sort((a,b)=>b.e-a.e).slice(0,3);
+function near(){const D=G.flatMap((g,i)=>deals(g).map(d=>({i,g,d}))).sort((a,b)=>edge(b.d[1],b.d[2])-edge(a.d[1],a.d[2])).slice(0,6);
+ $("nearh").textContent=D.length?"Worth it bets":"Closest to a good deal";
+ if(D.length){$("near").innerHTML=D.map(({i,g,d:[n,p,f,k]})=>`<button data-o="${i}" data-j="${k}"><span><b>${esc(n)}${k=="winner"?" to win":""}</b><span class="s">${esc(g.teams[0][0])} vs ${esc(g.teams[0][3])}<br>${esc(g.when)}. ${c(p)}¢ when we checked, worth about ${Math.round(f)}¢</span></span><span class="chip good">Worth it</span></button>`).join("");return}
+ const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:edge(t[1],t[2])})).filter(x=>x.e<6).sort((a,b)=>b.e-a.e)[0];return b?[b]:[]}).sort((a,b)=>b.e-a.e).slice(0,3);
  $("near").innerHTML=L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e,t[1])=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e,t[1])}">${N[kind(e,t[1])]}</span></button>`).join("")||`<p style="padding:14px 16px">No games to check right now.</p>`}
 const val=l=>l.f/(l.p+fee(l.p)),stats=L=>{const m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100,p=m("p"),f=m("f"),win=pays(p);return{f,win,back:win*f/100}};
 const pct=f=>(f<0.1?"under 0.1":f<10?f.toFixed(1):Math.round(f))+"%",few=n=>n+(n==1?" pick":" picks");
@@ -829,10 +834,10 @@ $("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,
  if(b.dataset.k){S.grp=b.dataset.k;list();$("k"+b.dataset.g+b.dataset.k).focus({preventScroll:true});return}
  if(b.dataset.w){S.why=S.why==+b.dataset.w?-1:+b.dataset.w;list();$("w"+b.dataset.w).focus({preventScroll:true});return}
  if(a){toggle(...a.split("-").map(Number));$("a"+a)?.focus({preventScroll:true});return}
- if(o!=null){const was=b.getBoundingClientRect().top;S.open=S.open==+o?-1:+o;list();const n=$("o"+o);scrollBy(0,n.getBoundingClientRect().top-was);n.focus({preventScroll:true});return}
+ if(o!=null){const was=b.getBoundingClientRect().top;S.open=S.open==+o?-1:+o;if(S.open>=0)jump(S.open);list();const n=$("o"+o);scrollBy(0,n.getBoundingClientRect().top-was);n.focus({preventScroll:true});return}
  const k=i+"-"+j,p=S.px[k]??G[i].teams[j][1];if(d=="0")delete S.px[k];else S.px[k]=Math.max(1,Math.min(99,(+d>0?Math.floor(p):Math.ceil(p))+ +d));list();$(b.id||"d"+k).focus({preventScroll:true})};
 $("sty").onclick=e=>{const b=e.target.closest("button");if(b){S.st=b.dataset.y;S.msg="";par();bar();$(b.id).focus()}};
-$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";$("sport").value="All";S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;if(day(G[S.open])==2)S.later=true;list();$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
+$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";$("sport").value="All";S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;if(b.dataset.j)S.grp=b.dataset.j;if(day(G[S.open])==2)S.later=true;list();$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
 $("barb").onclick=()=>{S.st="Mine";S.msg="";par();go("parlays")};
 $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=b.dataset;
  if(r!=null){S.undo=cart.slice();S.msg=`Took out ${esc(cart[r].n)}.`;cart.splice(+r,1);if(!cart.length)S.msg="";return changed()}
