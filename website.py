@@ -63,6 +63,13 @@ def when(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
 def fee(c): return 7 * (c / 100) * (1 - c / 100)      # cents per contract
 
 
+def judge(edge, price):
+    """How good a price is, given the edge in cents after the fee."""
+    if edge >= TOO_GOOD: return "check"
+    if edge >= GOOD: return "good"
+    return "fair" if edge >= FAIR and edge >= -0.10 * (price + fee(price)) else "bad"
+
+
 def words(name):
     s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9 ]", "", s.replace("-", " ").replace("&", " ")).split()
@@ -124,7 +131,7 @@ def kalshi_games(series):
             if not m or len(ms) != 2: continue
             try: day = datetime.strptime(m[1].title(), "%y%b%d").date()
             except ValueError: continue
-            if 0 <= (day - NOW.astimezone(ET).date()).days <= DAYS: out.append((day, ms))
+            if -1 <= (day - NOW.astimezone(ET).date()).days <= DAYS: out.append((day, ms))
         cursor = d.get("cursor")
         if not cursor: return out
 
@@ -139,14 +146,94 @@ def match(game, events):
     return hits[0] if len(hits) == 1 else None
 
 
+CODE = re.compile(r"-(\d{2}[A-Z]{3}\d{2}[A-Z0-9]*)")      # the part of a Kalshi ticker that names the game
+MIN_LINE_BOOKS = 3   # sportsbooks that must have the exact same line
+
+
+def kalshi_lines(series):
+    """Kalshi spread or total markets, grouped by game."""
+    out, cursor = {}, ""
+    while True:
+        q = dict(series_ticker=series, status="open", limit=1000)
+        if cursor: q["cursor"] = cursor
+        try: d, _ = get(KALSHI + "/markets?" + urllib.parse.urlencode(q))
+        except (OSError, ValueError): return out
+        for m in d.get("markets", []):
+            c = CODE.search(m["ticker"])
+            if c and m.get("status") == "active": out.setdefault(c[1], []).append(m)
+        cursor = d.get("cursor")
+        if not cursor: return out
+
+
+def line_worth(game, key, side, point):
+    """Cents a spread or total side is worth, and the other side, using only books with this exact line."""
+    fair = []
+    for b in game.get("bookmakers", []):
+        if b["key"] in NOT_BOOKS or "_ex" in b["key"]: continue
+        for m in b.get("markets", []):
+            if m["key"] != key or len(m["outcomes"]) != 2: continue
+            stamp = m.get("last_update") or b.get("last_update")
+            if stamp and NOW - when(stamp) > timedelta(minutes=MAX_AGE_MIN): continue
+            mine = [o for o in m["outcomes"] if o["name"] == side and o.get("point") == point]
+            other = [o for o in m["outcomes"] if o["name"] != side]
+            if len(mine) != 1 or len(other) != 1 or min(mine[0]["price"], other[0]["price"]) <= 1: continue
+            a, z = 1 / float(mine[0]["price"]), 1 / float(other[0]["price"])
+            fair.append(a / (a + z))
+    if len(fair) < MIN_LINE_BOOKS: return None
+    p = median(fair)
+    return 100 * p, 100 * (1 - p)
+
+
+def line_rows(sport, game, start, spreads, totals):
+    """Every spread and over/under where Kalshi and the sportsbooks have the exact same number."""
+    home, away, out = game["home_team"], game["away_team"], []
+    def add(group, label, m, side, value):
+        price = 100 * float(m.get(f"{side}_ask_dollars") or 0)
+        if not 5 <= price <= 95: return
+        edge = value - price - fee(price)
+        out.append(dict(sport=sport, start=start, group=group, team=label, opponent=f"{away} vs {home}", price=price,
+                        ticker=m["ticker"] + ("" if side == "yes" else "#no"), worth=value, edge=edge, kind=judge(edge, price)))
+    def number(m, text):
+        n = m.get("floor_strike")
+        if n is None:
+            x = re.search(r"(\d+(?:\.\d+)?)", text)
+            n = x[1] if x else None
+        try: return float(n)
+        except (TypeError, ValueError): return None
+    for m in totals:
+        text = m.get("yes_sub_title") or m.get("title") or ""
+        n = number(m, text)
+        if n is None or n % 1 != 0.5 or "over" not in text.lower(): continue
+        v = line_worth(game, "totals", "Over", n)
+        if v: add("total", f"Over {n:g}", m, "yes", v[0]); add("total", f"Under {n:g}", m, "no", v[1])
+    for m in spreads:
+        text = m.get("yes_sub_title") or m.get("title") or ""
+        x = re.match(r"(.+?) wins? by (?:over|more than) (\d+(?:\.\d+)?)", text, re.I)
+        if not x: continue
+        fits, n = [t for t in (home, away) if same_team(x[1], t)], float(x[2])
+        if len(fits) != 1 or n % 1 != 0.5: continue
+        team = fits[0]; opp = away if team == home else home
+        v = line_worth(game, "spreads", team, -n)
+        if v: add("spread", f"{team} -{n:g}", m, "yes", v[0]); add("spread", f"{opp} +{n:g}", m, "no", v[1])
+    return out
+
+
+def paid_plan(key):
+    """Spreads and totals use 3 times the credits, so only turn them on with a paid plan. This check is free."""
+    try: h = get(ODDS.rstrip("/"), {"x-api-key": key})[1]
+    except (OSError, ValueError): return False
+    try: return int(float(h.get("x-requests-remaining") or 0)) + int(float(h.get("x-requests-used") or 0)) > 2000
+    except ValueError: return False
+
+
 def check(key):
-    rows, notes, left = [], [], None
+    rows, notes, left, full_plan = [], [], None, paid_plan(key)
     for sport, okey, series in SPORTS:
         events = kalshi_games(series)
         if not events:
             notes.append(f"{sport}: no Kalshi games found in the next {DAYS} days"); continue
         try:
-            games, h = get(f"{ODDS}{okey}/odds?regions=us,eu&markets=h2h&oddsFormat=decimal", {"x-api-key": key})
+            games, h = get(f"{ODDS}{okey}/odds?regions=us,eu&markets={'h2h,spreads,totals' if full_plan else 'h2h'}&oddsFormat=decimal", {"x-api-key": key})
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 stop("The Odds API said no. Your key may be wrong, or your free credits may be used up.\n"
@@ -154,6 +241,7 @@ def check(key):
             if e.code == 429: stop("Too many requests. Wait a minute and try again.")
             if e.code in (404, 422): notes.append(f"{sport}: no sportsbook odds right now"); continue
             raise
+        spreads, totals = [kalshi_lines(series.replace("GAME", x)) if full_plan else {} for x in ("SPREAD", "TOTAL")]
         left, n, started, thin, seen = h.get("x-requests-remaining"), 0, 0, 0, set()
         for g in games:
             start, k = when(g["commence_time"]), match(g, events)
@@ -166,12 +254,14 @@ def check(key):
             value = worth(g)
             if not value: thin += 1; continue
             n += 1
+            code = CODE.search(next(iter(k.values()))["ticker"])
+            if full_plan and code: rows += line_rows(sport, g, start, spreads.get(code[1], []), totals.get(code[1], []))
             for team, m in k.items():
                 price = 100 * float(m.get("yes_ask_dollars") or 0)
                 if not 5 <= price <= 95: continue
                 edge = value[team] - price - fee(price)
-                kind = "check" if edge >= TOO_GOOD else "good" if edge >= GOOD else "fair" if edge >= FAIR else "bad"
-                rows.append(dict(sport=sport, start=start, team=team, ticker=m["ticker"], price=price,
+                kind = judge(edge, price)
+                rows.append(dict(sport=sport, start=start, group="winner", team=team, ticker=m["ticker"], price=price,
                     opponent=next(t for t in value if t != team), worth=value[team], edge=edge, kind=kind))
         rest = [(d, [m["yes_sub_title"] for m in ms]) for d, ms in events if ms[0]["ticker"] not in seen]
         odd = []
@@ -195,8 +285,7 @@ def keep_score(rows):
         if when(p["start_utc"]) > NOW:
             if p["ticker"] in live: p["last_worth"] = f"{live[p['ticker']]['worth']:.2f}"
             continue
-        try: res = get(f"{KALSHI}/markets/{urllib.parse.quote(p['ticker'])}")[0]["market"].get("result")
-        except (OSError, KeyError, ValueError): continue
+        res = market_result(p["ticker"])
         if res in ("yes", "no"): p["result"] = "won" if res == "yes" else "lost"
         elif res: p["result"] = "other"
     for r in rows:
@@ -218,8 +307,10 @@ TRACKED_LEGS = 3     # the record counts the 3-leg version of each parlay
 
 
 def market_result(ticker):
-    try: return get(f"{KALSHI}/markets/{urllib.parse.quote(ticker)}")[0]["market"].get("result") or ""
+    base, _, no = ticker.partition("#")
+    try: res = get(f"{KALSHI}/markets/{urllib.parse.quote(base)}")[0]["market"].get("result") or ""
     except (OSError, KeyError, ValueError): return ""
+    return {"yes": "no", "no": "yes"}.get(res, res) if no else res
 
 
 def daily_parlays(rows):
@@ -231,7 +322,7 @@ def daily_parlays(rows):
         def pool(ok):
             best = {}
             for x in rows:
-                if x["kind"] == "check" or not lo <= x["worth"] < hi or not ok(x["start"]): continue
+                if x["group"] != "winner" or x["kind"] == "check" or not lo <= x["worth"] < hi or not ok(x["start"]): continue
                 game, value = frozenset((x["team"], x["opponent"])), x["worth"] / (x["price"] + fee(x["price"]))
                 if game not in best or value > best[game][0]: best[game] = (value, x)
             return [x for _, x in sorted(best.values(), key=lambda b: -b[0])][:10]
@@ -260,7 +351,8 @@ def game_results(rows):
     try: book = json.loads(RESULTS.read_text(encoding="utf-8"))
     except (OSError, ValueError): book = {}
     pairs = {}
-    for x in rows: pairs.setdefault((x["start"], *sorted((x["team"], x["opponent"]))), []).append(x["ticker"])
+    for x in rows:
+        if x["group"] == "winner": pairs.setdefault((x["start"], *sorted((x["team"], x["opponent"]))), []).append(x["ticker"])
     for (start, *_), t in pairs.items():
         if not any(x in book for x in t): book[t[0]] = dict(start=start.isoformat(), other=t[1] if len(t) > 1 else "", r="")
     book = {k: v for k, v in book.items() if when(v["start"]) > NOW - timedelta(days=10)}
@@ -365,6 +457,38 @@ def add_why(games):
         g["why"] = [x, y]
 
 
+def live_url():
+    """The live server's address, from a file named live_url.txt. No file means live is off."""
+    try: u = Path("live_url.txt").read_text().strip().rstrip("/")
+    except OSError: return ""
+    if u and "://" not in u: u = "https://" + u
+    return u if re.fullmatch(r"https://[A-Za-z0-9.-]+", u) else ""
+
+
+def signup_url():
+    try: u = Path("signup_url.txt").read_text().strip()
+    except OSError: return ""
+    return u if re.fullmatch(r"https://[^\s\"'<>]+", u) else ""
+
+
+def live_calls():
+    """Save every live Worth it call and grade it, so live has a real record too."""
+    f = HOME / "live_calls.json"
+    try: book = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): book = []
+    if live_url():
+        try: new = get(live_url() + "/calls.json")[0]
+        except (OSError, ValueError): new = []
+        have = {c["id"] for c in book}
+        for c in new if isinstance(new, list) else []:
+            if isinstance(c, dict) and {"id", "ticker", "team", "price", "worth", "t"} <= c.keys() and c["id"] not in have:
+                book.append({k: c[k] for k in ("id", "ticker", "team", "price", "worth", "t")} | {"r": ""})
+    for c in book:
+        if not c["r"]: c["r"] = {"yes": "won", "no": "lost", "": ""}.get(market_result(str(c["ticker"])), "void")
+    f.write_text(json.dumps(book, indent=1), encoding="utf-8")
+    return book
+
+
 def payout(legs):
     """What $10 would pay if every leg wins, using the prices when it was picked."""
     p = 100.0
@@ -377,9 +501,15 @@ def report(rows, log, notes, left, book, results):
     clock = lambda t: t.astimezone().strftime("%a %b %d, %I:%M %p").replace(" 0", " ")
     games = {}
     for r in rows:
+        if r["group"] != "winner": continue
         g = games.setdefault((r["start"], *sorted((r["team"], r["opponent"]))),
                              dict(t=int(r["start"].timestamp() * 1000), when=clock(r["start"]), sport=r["sport"], teams=[]))
         g["teams"].append([r["team"], round(r["price"], 2), round(r["worth"], 2), r["opponent"], r["ticker"]])
+    for r in rows:
+        if r["group"] == "winner": continue
+        away, _, home = r["opponent"].partition(" vs ")
+        g = games.get((r["start"], *sorted((away, home))))
+        if g: g.setdefault("lines", []).append([r["team"], round(r["price"], 2), round(r["worth"], 2), r["group"], r["ticker"]])
     data = [games[k] for k in sorted(games)]
     add_why(data)
     done = [p for p in log if p["result"] in ("won", "lost")]
@@ -387,6 +517,11 @@ def report(rows, log, notes, left, book, results):
     net = 100 * won - sum(float(p["price"]) + float(p["fee"]) for p in done)
     stats = [("Finished", f"{won} won, {len(done) - won} lost" if done else "None yet"),
              ("Profit if you bought one of each", f"{'-' if net < 0 else '+'}${abs(net) / 100:.2f}" if done else "None yet")]
+    calls = [c for c in live_calls() if c["r"] in ("won", "lost")]
+    if calls:
+        lw = sum(c["r"] == "won" for c in calls); ln = 100 * lw - sum(c["price"] + fee(c["price"]) for c in calls)
+        stats += [("Live calls finished", f"{lw} won, {len(calls) - lw} lost"),
+                  ("Live profit, one of each", f"{'-' if ln < 0 else '+'}${abs(ln) / 100:.2f}")]
     latest = {}
     for p in book: latest[p["style"]] = p
     today = str(NOW.astimezone().date())
@@ -406,15 +541,18 @@ def report(rows, log, notes, left, book, results):
     fill = {
         "@@PAR@@": esc_js(show),
         "@@HITS@@": record,
+        "@@LIVE@@": esc_js(live_url()),
+        "@@SIGNUP@@": (f'<section class="pro"><h2>Worth It? Pro is coming</h2><p>Price alerts and more live games. Want in early?</p>'
+                       f'<a class="go" href="{e(signup_url())}">Get on the list</a></section>' if signup_url() else ""),
         "@@RES@@": esc_js(results),
         "@@STARTED@@": esc_js(STARTED),
         "@@TIME@@": clock(NOW) + NOW.astimezone().strftime(" %Z"),
         "@@STATS@@": "".join(f'<div><span class="s">{a}</span><span class="big">{b}</span></div>' for a, b in stats),
-        "@@HIST@@": "".join(f'<li><span><b>{e(p["team"])}</b> to beat {e(p["opponent"])}<br><span class="s">'
+        "@@HIST@@": "".join(f'<li><span><b>{e(p["team"])}</b> {"in" if " vs " in p["opponent"] else "to beat"} {e(p["opponent"])}<br><span class="s">'
                             f'{clock(when(p["start_utc"]))}, priced at {float(p["price"]):.0f}¢</span></span>'
                             f'<b>{e(p["result"] or "waiting")}</b></li>' for p in reversed(log[-50:])) or "<li>None yet. We only add one when the price is really good.</li>",
         "@@NOTES@@": f"<p>We compared {len(data)} games in the next {DAYS} days. Games show up here once enough "
-                     "sportsbooks have posted odds, so more appear closer to game time. Prices update about twice a day.</p>",
+                     "sportsbooks have posted odds, so more appear closer to game time.</p>",
         "@@DATA@@": json.dumps(data).replace("<", "\\u003c")}
     REPORT.write_text(re.sub("|".join(fill), lambda m: fill[m[0]], PAGE), encoding="utf-8")
 
@@ -489,6 +627,12 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 .old li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:10px 0}
 #bar{position:sticky;bottom:0;background:var(--ink);color:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));z-index:2}#bar .w{display:flex;justify-content:space-between;align-items:center;gap:12px;line-height:1.25}#bar button{background:var(--y);color:var(--ink);border:0;flex:none}
 .x{min-height:44px;width:44px;padding:0;font-size:20px;line-height:1;border-color:var(--line);flex:none}@media(max-width:640px){.sty{grid-template-columns:1fr 1fr}}.act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.act button:only-child{grid-column:1/-1}.act .m{background:var(--ink);color:#fff}
+.g .seg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 14px 12px}.seg3 button{padding:0 2px;font-size:14px}.seg3 [aria-pressed=true]{background:var(--y)}
+.ln{padding:0 14px 16px}.ln li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;border-top:2px dashed var(--line);padding:10px 0}.ln li:first-child{border-top:0}
+#live{margin-bottom:30px}.lv{background:#fff;border:2px solid var(--ink);border-radius:16px;margin-top:12px;overflow:hidden}.lv .hd{display:flex;justify-content:space-between;gap:10px;padding:12px 16px 4px;font-size:15px;color:var(--soft)}
+.lv .tm{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 16px;border-top:2px dashed var(--line)}.lv .tm b{font-size:19px;line-height:1.2;display:block}.lv .sc{font-size:28px;font-weight:900}.lv .news{background:var(--y);padding:10px 16px;font-weight:700}
+.wait{background:#fff;border:2px solid var(--ink)}.dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--red);margin-right:8px}
+.pro{background:var(--ink);color:#fff;border-radius:16px;padding:22px;margin-top:34px}.pro p{margin:8px 0 14px}.go{display:inline-block;background:var(--y);color:var(--ink);font-weight:800;padding:12px 20px;border-radius:10px;text-decoration:none}
 .whyb{margin:0 14px 16px;width:calc(100% - 28px)}.why{margin:0 14px 16px;border-top:2px dashed var(--line);padding-top:14px}.why .two{padding:0;margin-top:10px}.why h4{margin:0;font-size:18px}
 .why li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:16px}.why li b{flex:none}.case{background:var(--paper);border:2px solid var(--line);border-radius:12px;padding:12px 14px}.case p{margin-top:6px}
 .w1{color:#0b6b2d}.l1{color:var(--red)}
@@ -501,7 +645,7 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 <main class="w">
 <section id="t-games" role="tabpanel" aria-labelledby="tab-games">
 <ul class="key"><li><span class="chip good">Worth it</span>Costs less than it should.</li><li><span class="chip fair">Close call</span>Fair price, but no deal.</li><li><span class="chip bad">Not worth it</span>Costs too much. Skip it.</li></ul>
-<h2>Closest to a good deal</h2><div class="near" id="near"></div>
+<div id="live" hidden></div><h2>Closest to a good deal</h2><div class="near" id="near"></div>
 <h2>Pick a game</h2>
 <div class="f"><label>Sport<select id="sport"></select></label><label>Show me<select id="show"><option value="all">Big games first</option><option value="soon">Starting soonest</option><option value="best">Best prices first</option><option value="good">Only Worth it</option></select></label><label>Your bet<select id="bet"></select></label></div>
 <input type="search" id="q" placeholder="Or type a team" aria-label="Type a team"><div id="list"></div></section>
@@ -509,11 +653,11 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 <div class="sty" id="sty"></div><div id="par"></div></section>
 <section id="t-results" role="tabpanel" aria-labelledby="tab-results"><h2>Parlays that hit</h2>@@HITS@@<p class="s">We lock in one parlay of each kind every day, usually 3 picks, and count every one, win or lose. Payouts are estimates.</p>
 <h2 class="sp">Single bets we called Worth it</h2><div class="st">@@STATS@@</div><p class="s">Still testing. A short winning streak proves nothing.</p><ul id="log">@@HIST@@</ul></section>
-<section class="faq"><h2>Questions</h2>
+@@SIGNUP@@<section class="faq"><h2>Questions</h2>
 <details><summary>What does 74¢ mean?</summary><p>On Kalshi, you pay 74¢ and get $1 if that team wins. If they lose, you get nothing. A higher price means they're more likely to win.</p></details>
 <details><summary>How do you know if it's a good deal?</summary><p>We look at what the sportsbooks think, take out their cut, and compare that with Kalshi's price plus its fee. If Kalshi is cheaper, it's Worth it.</p></details>
 <details><summary>Does Worth it mean the team will win?</summary><p>No. It only means the price is good. Good prices still lose a lot.</p></details>
-<details><summary>How fresh are the prices?</summary><p>Last checked @@TIME@@, and they update about twice a day. Look at Kalshi for today's price, then use the − and + buttons to match it.</p></details>
+<details><summary>How fresh are the prices?</summary><p>Last checked @@TIME@@, and they update a few times a day. Look at Kalshi for today's price, then use the − and + buttons to match it.</p></details>
 <details><summary>Why can't I find my game?</summary>@@NOTES@@</details></section></main>
 <div id="bar" hidden><div class="w"><span id="bart"></span><button id="barb">See it</button></div></div>
 <footer><div class="w"><p><b>Free test, not betting advice.</b> 21+. Nothing here is a promise. Most parlays lose. If betting stops being fun, call 1-800-GAMBLER.</p><p class="s" style="margin-top:8px;color:inherit">Past scores: <a href="https://github.com/sportsdataverse/sportsdataverse-data">SportsDataverse</a> (CC BY 4.0) and <a href="https://github.com/nflverse/nfldata">nflverse</a>.</p></div></footer>
@@ -522,6 +666,7 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>"&#"
 // each team: [name, Kalshi price, what it's worth, opponent] in cents. Games that have started are hidden.
 const ALL=@@DATA@@,G=ALL.filter(g=>g.t>Date.now());
 const OLD=[...ALL.filter(g=>g.t<=Date.now()).map(g=>({t:g.t,sport:g.sport,names:[g.teams[0][0],g.teams[0][3]]})),...@@STARTED@@].filter(g=>g.t>Date.now()-4*36e5);
+const LIVE_AT=@@LIVE@@;
 const RES=@@RES@@; // finished games: market -> won or lost
 // today's parlays: [team, price, worth, sport, time, result]
 const PAR=@@PAR@@,STY={Safer:"Wins more, pays less",Balanced:"In the middle","Long shot":"Rarely wins, pays big",Mine:"Build your own, up to 10"};
@@ -541,11 +686,11 @@ const byBig=(a,b)=>day(G[a])-day(G[b])||rank(G[a])-rank(G[b])||G[a].t-G[b].t;
 const rank=g=>g.sport=="NFL"?0:g.sport=="NBA"?1:g.sport=="College football"?2:5-[g.teams[0][0],g.teams[0][3]].filter(isBig).length;
 const N={good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news"};
 const WHY={good:"Good deal. It costs less than it should.",fair:"Fair price, but you're not getting a deal.",bad:"Costs too much. Skip it.",check:"Weirdly cheap. Look for an injury or other news first."};
-const fee=p=>7*(p/100)*(1-p/100),edge=(p,f)=>f-p-fee(p),kind=e=>e>=6?"check":e>=1?"good":e>=-3?"fair":"bad",c=n=>+n.toFixed(1);
+const fee=p=>7*(p/100)*(1-p/100),edge=(p,f)=>f-p-fee(p),kind=(e,p)=>e>=6?"check":e>=1?"good":e>=-3&&e>=-.1*(p+fee(p))?"fair":"bad",c=n=>+n.toFixed(1);
 const usd=n=>"$"+(n>=100?Math.round(n).toLocaleString("en-US"):n.toFixed(2)),pays=p=>S.bet*100/(p+fee(p));
 const target=f=>{for(let p=Math.floor(f);p>0;p--)if(edge(p,f)>=1)return p;return 0};
 const top=g=>Math.max(...g.teams.map(([,p,f])=>{const e=edge(p,f);return e>=6?-99:e}));
-function team(i,j){const[n,p0,f]=G[i].teams[j],p=S.px[i+"-"+j]??p0,k=kind(edge(p,f)),t=target(f);
+function team(i,j){const[n,p0,f]=G[i].teams[j],p=S.px[i+"-"+j]??p0,k=kind(edge(p,f),p),t=target(f);
  return`<div class="t"><h3>${esc(n)}</h3><div class="pr"><button id="d${i}-${j}" data-i="${i}" data-j="${j}" data-d="-1" aria-label="Lower the price">−</button><span class="big">${c(p)}¢</span><button id="u${i}-${j}" data-i="${i}" data-j="${j}" data-d="1" aria-label="Raise the price">+</button></div>
  <p class="s hint">${p==p0?"Price changed? Tap − or +":`<button class="lnk" data-i="${i}" data-j="${j}" data-d="0">Back to ${c(p0)}¢</button>`}</p>
  <div class="v ${k}" aria-live="polite"><p class="big">${N[k]}</p><p>${WHY[k]}</p></div>
@@ -563,19 +708,23 @@ function why(g){const row=([d,o,u,t])=>`<li><span>${d}, ${esc(o)}</span><b class
  return`<div class="why"><div class="two">${g.why.map((v,i)=>`<div><h4>${esc(names[i])}</h4><p class="s">${wl(v)}</p><ul>${v.l.map(row).join("")}</ul><p class="s">Their last ${v.n} games averaged <b>${v.tot}</b> total points.</p></div>`).join("")}</div>
  <div class="two" style="margin-top:14px">${cases(g).map(([n,L])=>`<div class="case"><h4>Case for ${esc(n)}</h4>${L.map(x=>`<p>${x}</p>`).join("")}</div>`).join("")}</div>
  <p style="margin-top:12px"><b>Bottom line:</b> everyone can see these scores, so they're already in the price. ${k>=6?"The price looks weirdly cheap, so check the news.":k>=1?"One side still looks like a good deal.":"Neither side is a good deal right now."}</p></div>`}
+const gp=i=>S.grp&&(G[i].lines||[]).some(l=>l[3]==S.grp)?S.grp:"winner";
+const segs=i=>G[i].lines?`<div class="seg3">${[["winner","Winner"],["spread","Spread"],["total","Over/Under"]].map(([k,n])=>`<button id="k${i}${k}" data-k="${k}" data-g="${i}" aria-pressed="${gp(i)==k}"${k!="winner"&&!G[i].lines.some(l=>l[3]==k)?" disabled style='opacity:.4'":""}>${n}</button>`).join("")}</div>`:"";
+const lines=(i,k)=>{const L=G[i].lines.filter(l=>l[3]==k).sort((a,b)=>edge(b[1],b[2])-edge(a[1],a[2])).slice(0,8);
+ return`<div class="ln"><p class="s" style="padding-bottom:8px">${k=="spread"?"Minus means they have to win by more than that. Plus means they can lose by less than that, or win.":"Both teams' points added together."} Best prices first.</p><ul>${L.map(([n,p,f])=>{const q=kind(edge(p,f),p),t=target(f);return`<li><span><b>${esc(n)}</b><br><span class="s">${t?`Good deal at ${t}¢ or less`:"Worth about "+Math.round(f)+"¢"}</span></span><b>${c(p)}¢</b><span class="chip ${q}">${N[q]}</span></li>`}).join("")}</ul></div>`};
 function list(){const q=S.q.trim().toLowerCase();
- let L=G.map((g,i)=>i).filter(i=>(S.sport=="All"||G[i].sport==S.sport)&&(!q||G[i].teams.some(t=>(t[0]+" "+t[3]).toLowerCase().includes(q)))&&(S.show!="good"||G[i].teams.some(([,p,f])=>kind(edge(p,f))=="good")));
+ let L=G.map((g,i)=>i).filter(i=>(S.sport=="All"||G[i].sport==S.sport)&&(!q||G[i].teams.some(t=>(t[0]+" "+t[3]).toLowerCase().includes(q)))&&(S.show!="good"||G[i].teams.some(([,p,f])=>kind(edge(p,f),p)=="good")));
  if(S.show=="all")L.sort(byBig);
  if(S.show=="best")L.sort((a,b)=>top(G[b])-top(G[a]));
  const O=OLD.filter(g=>(S.sport=="All"||g.sport==S.sport)&&(!q||g.names.join(" ").toLowerCase().includes(q)));
- const card=i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f))=="good");
-  return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>${g.why?`<button class="whyb" id="w${i}" data-w="${i}" aria-expanded="${S.why==i}">${S.why==i?"Hide past scores":"Why? See past scores"}</button>${S.why==i?why(g):""}`:""}`:""}</div>`};
+ const card=i=>{const g=G[i],on=S.open==i,[a,,,o]=g.teams[0],good=g.teams.some(([,p,f])=>kind(edge(p,f),p)=="good");
+  return`<div class="g ${on?"on":""}" id="g${i}"><button class="top" id="o${i}" data-o="${i}" aria-expanded="${on}"><span><b>${esc(a)} vs ${esc(o)}</b><span class="s">${esc(g.sport)}, ${g.when}</span></span>${good?`<span class="chip good">Worth it</span>`:""}<span class="arr"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 2l6 6 6-6"/></svg></span></button>${on?segs(i)+(gp(i)!="winner"?lines(i,gp(i)):`<div class="two">${g.teams.map((_,j)=>team(i,j)).join("")}</div>`)+`${g.why?`<button class="whyb" id="w${i}" data-w="${i}" aria-expanded="${S.why==i}">${S.why==i?"Hide past scores":"Why? See past scores"}</button>${S.why==i?why(g):""}`:""}`:""}</div>`};
  const sec=(d,name)=>{const A=L.filter(i=>day(G[i])==d);if(!A.length)return"";const all=d<2||S.later||A.length==L.length||q;
   return`<h3 class="sec">${name}</h3>${all?A.map(card).join(""):`<button class="more" data-l="1">Show ${A.length} more ${A.length==1?"game":"games"}</button>`}`};
  $("list").innerHTML=((S.show=="best"?L.map(card).join(""):sec(0,"Today")+sec(1,"Tomorrow")+sec(2,"Later"))
   ||`<p style="padding:20px 0">${!G.length?"No games to check right now. Try again closer to game time.":S.show=="good"?"Nothing is worth it right now. That's normal, because real deals are rare.":"No games match. Try another team or sport."}</p>`)+(O.length&&S.show!="good"?`<h3 class="sec">Already started</h3><p class="s">We only price games before they start.</p><ul class="old">${O.map(g=>`<li><b>${esc(g.names[0])} vs ${esc(g.names[1])}</b><span class="s">${esc(g.sport)}</span></li>`).join("")}</ul>`:"");bar()}
 function near(){const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:edge(t[1],t[2])})).filter(x=>x.e<6).sort((a,b)=>b.e-a.e)[0];return b?[b]:[]}).sort((a,b)=>b.e-a.e).slice(0,3);
- $("near").innerHTML=L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e)=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e)}">${N[kind(e)]}</span></button>`).join("")||`<p style="padding:14px 16px">No games to check right now.</p>`}
+ $("near").innerHTML=L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e,t[1])=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e,t[1])}">${N[kind(e,t[1])]}</span></button>`).join("")||`<p style="padding:14px 16px">No games to check right now.</p>`}
 const val=l=>l.f/(l.p+fee(l.p)),stats=L=>{const m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100,p=m("p"),f=m("f"),win=pays(p);return{f,win,back:win*f/100}};
 const pct=f=>(f<0.1?"under 0.1":f<10?f.toFixed(1):Math.round(f))+"%",few=n=>n+(n==1?" pick":" picks");
 const runBtn=`<button class="run" data-x="run">Run it 100 times</button><div id="sim"></div>`;
@@ -638,6 +787,7 @@ $("sport").onchange=e=>{S.sport=e.target.value;S.open=-1;list()};$("show").oncha
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b){history.replaceState(null,"","#"+b.dataset.v);tab()}};
 $("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,j,d,a}=b.dataset;
  if(b.dataset.l){S.later=true;list();return}
+ if(b.dataset.k){S.grp=b.dataset.k;list();$("k"+b.dataset.g+b.dataset.k).focus({preventScroll:true});return}
  if(b.dataset.w){S.why=S.why==+b.dataset.w?-1:+b.dataset.w;list();$("w"+b.dataset.w).focus({preventScroll:true});return}
  if(a){toggle(...a.split("-").map(Number));$("a"+a)?.focus({preventScroll:true});return}
  if(o!=null){const was=b.getBoundingClientRect().top;S.open=S.open==+o?-1:+o;list();const n=$("o"+o);scrollBy(0,n.getBoundingClientRect().top-was);n.focus({preventScroll:true});return}
@@ -653,6 +803,15 @@ $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=
   S.msg=`Took out ${esc(w.n)}. Your chance went from ${pct(a.f)} to ${pct(z.f)}, and the payout went from ${usd(a.win)} to ${usd(z.win)}.`;changed()}};
 $("par").onchange=e=>{const id=e.target.id;if(id=="n"){S.n=+e.target.value;par()}else setBet(e.target.value);$(id).focus()};
 addEventListener("hashchange",tab);$("bet").innerHTML=bets();S.open=G.map((g,i)=>i).sort(byBig)[0]??-1;near();list();par();tab();
+// live games, straight from the live server
+const LN={wait:"Wait",good:"Worth it",fair:"Close call",bad:"Not worth it",check:"Check the news",none:"No price"};
+const ago=t=>{const s=Math.max(0,Math.round((Date.now()-t)/1e3));return s<90?s+" seconds ago":Math.round(s/60)+" minutes ago"};
+let LV=null;
+function drawLive(){const box=$("live");if(!LV||!Array.isArray(LV.games)||!LV.games.length){box.hidden=true;return}
+ const old=Date.now()-LV.t>18e4;box.hidden=false;
+ box.innerHTML=`<h2><span class="dot"></span>Live now</h2><p class="s">${old?"Live prices are paused right now. Don't trust these.":`Checked ${ago(LV.t)}. Live prices move fast, so look at Kalshi before you do anything.`}</p>`+LV.games.map(g=>`<div class="lv"><div class="hd"><span>${esc(g.sport)}</span><span>${g.odds?`Sportsbooks: ${ago(+g.odds)}`:"Waiting on sportsbooks"}</span></div>${g.teams.map(t=>{const k=old?"none":LN[t.k]?t.k:"none";return`<div class="tm"><span><b>${esc(t.n)}</b><span class="s">${t.p==null?"No Kalshi price":`${c(+t.p)}¢ now${t.w==null?"":`, worth ${Math.round(+t.w)}¢`}`}</span></span><span class="sc">${t.s==null?"":esc(t.s)}</span><span class="chip ${k=="none"?"fair":k}">${LN[k]}</span></div>`}).join("")}${g.news&&!old?`<p class="news">${esc(g.news)}</p>`:""}</div>`).join("")}
+async function pull(){if(!LIVE_AT||document.hidden)return;try{const r=await fetch(LIVE_AT+"/live.json",{cache:"no-store"});if(r.ok)LV=await r.json()}catch{}drawLive()}
+if(LIVE_AT){pull();setInterval(pull,15e3);document.addEventListener("visibilitychange",pull)}
 }</script></body></html>'''
 
 

@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Worth It? live server. Runs all day on Railway and answers one question for games being played:
+is Kalshi's price right now better than what the sportsbooks think?
+
+It only looks. It never places a bet. It needs ODDS_API_KEY set in Railway's Variables.
+Optional: LIVE_SPORTS (default "NBA,NFL"), SITE (the website allowed to read it).
+"""
+import json, os, threading, time, urllib.error, urllib.parse
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from statistics import median
+import website as W
+
+KEY = os.environ.get("ODDS_API_KEY", "").strip()
+SITE = os.environ.get("SITE", "https://worthitbets.github.io")
+SPORTS = [s for s in W.SPORTS if s[0] in [x.strip() for x in os.environ.get("LIVE_SPORTS", "NBA,NFL").split(",")]]
+KALSHI_EVERY, ODDS_MIN, ODDS_MAX = 10, 60, 600     # seconds between checks
+OTHER_USE = 200         # credits a day left alone for the main website
+FRESH = 100             # seconds before live sportsbook odds are too old to use
+SETTLE = 75             # seconds to wait after a score changes
+GOOD, TOO_GOOD = 2.0, 8.0   # live needs a bigger edge than before a game
+
+lock = threading.Lock()
+games = {}              # game id -> everything we know about it
+calls = []              # every live Worth it call, for the scoreboard
+state = dict(left=None, note="Starting up", events=0.0, odds={}, kalshi={}, lines={})
+now = time.time
+
+
+def ask(path):
+    data, h = W.get(f"{W.ODDS}{path}", {"x-api-key": KEY})
+    try: state["left"] = float(h.get("x-requests-remaining"))
+    except (TypeError, ValueError): pass
+    return data
+
+
+def is_live(g): return g["start"] <= now() < g["start"] + 4.5 * 3600 and not g["over"]
+
+
+def schedule():
+    """Today's games. The schedule is free, so it uses no credits."""
+    W.NOW = datetime.now(timezone.utc)
+    for sport, okey, series in SPORTS:
+        try: found = ask(f"{okey}/events?dateFormat=iso")
+        except (OSError, ValueError) as e: print("schedule", sport, type(e).__name__); continue
+        need = []
+        for e in found:
+            start = W.when(e["commence_time"]).timestamp()
+            if not now() - 4.5 * 3600 < start < now() + 12 * 3600: continue
+            g = games.setdefault(e["id"], dict(id=e["id"], sport=sport, okey=okey, home=e["home_team"], away=e["away_team"], tick={},
+                over=False, score={}, scored=0.0, odds=0.0, fair=None, hist=[], ask={}, bid={}, khist=[], good={}, last={}, seen=now()))
+            g["start"] = start
+            if not g["tick"]: need.append((g, e))
+        if need:
+            try: events = W.kalshi_games(series)
+            except (OSError, ValueError): continue
+            for g, e in need:
+                k = W.match(e, events)
+                if k: g["tick"] = {team: m["ticker"] for team, m in k.items()}
+    for i in [i for i, g in games.items() if g["start"] < now() - 8 * 3600]: del games[i]
+
+
+def pace():
+    """Seconds between odds checks, spread out so the month's credits last. None means don't spend any."""
+    left = state["left"]
+    if left is None: return ODDS_MIN
+    if left < 1000: return None
+    d = datetime.now(timezone.utc); days = ((d.replace(day=28) + timedelta(days=5)).replace(day=1) - d).days + 1
+    today = left / days - OTHER_USE
+    if today <= 0: return None
+    minutes = {}
+    for g in games.values():
+        a, b = max(now(), g["start"]), g["start"] + 2.75 * 3600
+        if b > a and not g["over"]:
+            lo, hi = minutes.get(g["okey"], (a, b)); minutes[g["okey"]] = (min(lo, a), max(hi, b))
+    need = sum(b - a for a, b in minutes.values()) / 60 * 1.5
+    return min(ODDS_MAX, max(ODDS_MIN, 60 * need / today))
+
+
+def fair_now(event):
+    """Each team's chance right now, from sportsbooks that updated in the last couple of minutes."""
+    home, away, got, newest = event["home_team"], event["away_team"], [], 0.0
+    for b in event.get("bookmakers", []):
+        if b["key"] in W.NOT_BOOKS or "_ex" in b["key"]: continue
+        for m in b.get("markets", []):
+            if m["key"] != "h2h" or len(m["outcomes"]) != 2: continue
+            t = W.when(m.get("last_update") or b["last_update"]).timestamp()
+            d = {o["name"]: float(o["price"]) for o in m["outcomes"]}
+            if now() - t > FRESH or home not in d or away not in d or min(d.values()) <= 1: continue
+            q = 1 / d[home] / (1 / d[home] + 1 / d[away])
+            got.append((W.true_odds(d[home], d[away]), q)); newest = max(newest, t)
+    if len(got) < W.MIN_BOOKS: return None
+    est = (median(p[0] for p in got), median(p[1] for p in got))
+    return {home: 100 * min(est), away: 100 * (1 - max(est))}, newest
+
+
+def check_odds(okey, with_scores):
+    for e in ask(f"{okey}/odds?regions=us&markets=h2h&oddsFormat=decimal"):
+        g = games.get(e["id"])
+        if not g or not is_live(g): continue
+        f = fair_now(e); g["seen"] = now()
+        if not f: continue
+        with lock:
+            g["hist"] = [x for x in g["hist"] if x[0] > now() - 900] + [(now(), f[0])]
+            g["fair"], g["odds"] = f
+    if with_scores:
+        for e in ask(f"{okey}/scores"):
+            g = games.get(e["id"])
+            if not g: continue
+            new = {s["name"]: s["score"] for s in e.get("scores") or []}
+            with lock:
+                if new and g["score"] and new != g["score"]: g["scored"] = now()
+                g["score"] = new or g["score"]
+                if e.get("completed"): g["over"] = True
+
+
+def check_kalshi():
+    live = [g for g in games.values() if is_live(g) and g["tick"]]
+    ticks = [t for g in live for t in g["tick"].values()]
+    found = {}
+    for i in range(0, len(ticks), 40):
+        d, _ = W.get(f"{W.KALSHI}/markets?" + urllib.parse.urlencode(dict(tickers=",".join(ticks[i:i + 40]), limit=100)))
+        for m in d.get("markets", []): found[m["ticker"]] = m
+    with lock:
+        for g in live:
+            g["ask"], g["bid"] = {}, {}
+            for team, t in g["tick"].items():
+                m = found.get(t)
+                if not m: continue
+                if m.get("status") != "active":
+                    if m.get("result") or m.get("status") in ("finalized", "settled", "determined", "closed"): g["over"] = True
+                    continue
+                a, b = 100 * float(m.get("yes_ask_dollars") or 0), 100 * float(m.get("yes_bid_dollars") or 0)
+                if 1 <= a <= 99: g["ask"][team] = a
+                if a and b: g["bid"][team] = b
+            if len(g["ask"]) == 2: g["khist"] = [x for x in g["khist"] if x[0] > now() - 900] + [(now(), dict(g["ask"]))]
+
+
+def at(hist, t):
+    """The newest reading that was already there at time t."""
+    old = [v for s, v in hist if s <= t]
+    return old[-1] if old else None
+
+
+def judge(g):
+    """What to show for one game: a verdict per team and one line about what just happened."""
+    t, fresh = now(), g["fair"] and now() - g["odds"] <= FRESH + 30
+    jump = 0.0
+    then = at(g["khist"], g["hist"][-1][0]) if g["hist"] else None
+    if then: jump = max(abs(g["ask"].get(x, v) - v) for x, v in then.items())
+    swing = 0.0
+    if len(g["hist"]) > 1: swing = max(abs(g["hist"][-1][1][x] - g["hist"][-2][1][x]) for x in g["fair"])
+    hold = t - g["scored"] < SETTLE or jump >= 5 or swing >= 6
+    teams, news = [], ""
+    for team in (g["away"], g["home"]):
+        p, w, k = g["ask"].get(team), g["fair"].get(team) if fresh else None, "none"
+        if p is not None and w is not None:
+            edge = w - p - W.fee(p)
+            if hold: k = "wait"
+            elif not 5 <= p <= 95: k = "none"
+            elif edge >= TOO_GOOD: k = "check"
+            elif edge >= GOOD: k = "good"
+            else: k = "fair" if edge >= -3 and edge >= -0.10 * (p + W.fee(p)) else "bad"
+            # a deal has to still be there on the next sportsbook check before we call it
+            if k == "good":
+                first = g["good"].setdefault(team, g["odds"])
+                if first == g["odds"]: k = "wait"
+            elif k != "wait": g["good"].pop(team, None)
+            before, was = at(g["khist"], t - 240), at(g["hist"], t - 240)
+            if k == "good" and before and was:
+                dk, df = p - before[team], w - was[team]
+                if dk <= -5 and dk < df - 3:
+                    news = f"Overreaction? {team} dropped {-dk:.0f}¢ on Kalshi, but only {max(0, -df):.0f}¢ at the sportsbooks."
+            if k == "good" and t - g["last"].get(team, 0) > 1800:
+                g["last"][team] = t
+                calls.append(dict(id=f"{g['tick'][team]}-{int(t)}", ticker=g["tick"][team], team=team, price=round(p, 2), worth=round(w, 2), t=int(t)))
+                del calls[:-500]
+        teams.append(dict(n=team, p=None if p is None else round(p, 1), w=None if w is None else round(w, 1), s=g["score"].get(team), k=k))
+    if hold and fresh and not news: news = "Wait. Something just happened and prices are still moving."
+    return dict(id=g["id"], sport=g["sport"], teams=teams, news=news, odds=int(g["odds"] * 1000) if g["odds"] else 0)
+
+
+def snapshot():
+    with lock:
+        out = [judge(g) for g in sorted(games.values(), key=lambda g: g["start"]) if is_live(g)]
+        state["json"] = json.dumps(dict(t=int(now() * 1000), games=out)).encode()
+        state["calls"] = json.dumps(calls).encode()
+
+
+def worker():
+    last = dict(events=0.0, kalshi=0.0); turn = {}
+    while True:
+        try:
+            if now() - last["events"] > 300: last["events"] = now(); schedule()
+            live = sorted({g["okey"] for g in games.values() if is_live(g)})
+            gap = pace()
+            state["note"] = "No games on right now" if not live else "Out of credits for now, live is paused" if gap is None else f"Checking every {gap:.0f} seconds"
+            for okey in live if gap is not None else []:
+                if now() - state["odds"].get(okey, 0) >= gap:
+                    state["odds"][okey] = now(); turn[okey] = turn.get(okey, -1) + 1
+                    check_odds(okey, turn[okey] % 2 == 0)
+            if live and now() - last["kalshi"] >= KALSHI_EVERY: last["kalshi"] = now(); check_kalshi()
+            snapshot(); state["ok"] = now()
+        except urllib.error.HTTPError as e:
+            print("A website answered with error", e.code); time.sleep(20)
+        except Exception as e:
+            print("Problem:", type(e).__name__, str(e).replace(KEY, "***") if KEY else ""); time.sleep(10)
+        time.sleep(2)
+
+
+class Page(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/live.json": body = state.get("json") or b'{"t":0,"games":[]}'
+        elif path == "/calls.json": body = state.get("calls") or b"[]"
+        elif path in ("/", "/health"):
+            body = json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"],
+                games_today=len(games), live=sum(map(is_live, games.values())), matched=sum(bool(g["tick"]) for g in games.values()))).encode()
+        else: self.send_error(404); return
+        self.send_response(200)
+        for k, v in {"Content-Type": "application/json; charset=utf-8", "Content-Length": str(len(body)), "Cache-Control": "no-store",
+                     "Access-Control-Allow-Origin": SITE, "X-Content-Type-Options": "nosniff"}.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+
+    def log_message(self, *a): pass
+
+
+if __name__ == "__main__":
+    if KEY: threading.Thread(target=worker, daemon=True).start()
+    else: state["note"] = "Add ODDS_API_KEY in Railway's Variables tab"
+    port = int(os.environ.get("PORT", 8080))
+    print("Live server running on port", port)
+    ThreadingHTTPServer(("0.0.0.0", port), Page).serve_forever()

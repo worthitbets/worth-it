@@ -1,0 +1,5 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": { "watchPatterns": ["main.py", "website.py", "railway.json"] },
+  "deploy": { "startCommand": "python main.py", "restartPolicyType": "ALWAYS" }
+}
