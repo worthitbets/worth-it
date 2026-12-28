@@ -14,7 +14,9 @@ import website as W
 KEY = os.environ.get("ODDS_API_KEY", "").strip()
 SITE = os.environ.get("SITE", "https://worthitbets.github.io")
 SPORTS = [s for s in W.SPORTS if s[0] in [x.strip() for x in os.environ.get("LIVE_SPORTS", "NBA,NFL").split(",")]]
-KALSHI_EVERY, ODDS_MIN, ODDS_MAX = 10, 60, 600     # seconds between checks
+KALSHI_EVERY = 10       # seconds between Kalshi checks, which are free
+QUICK, SLOW, SLOWEST = 40, 180, 600   # seconds between sportsbook checks: something happened, quiet game, saving credits
+JUMP, HOT = 4.0, 240    # a Kalshi move this big (cents) means something happened, so check often for this many seconds
 OTHER_USE = 200         # credits a day left alone for the main website
 FRESH = 100             # seconds before live sportsbook odds are too old to use
 SETTLE = 75             # seconds to wait after a score changes
@@ -23,7 +25,7 @@ GOOD, TOO_GOOD = 2.0, 8.0   # live needs a bigger edge than before a game
 lock = threading.Lock()
 games = {}              # game id -> everything we know about it
 calls = []              # every live Worth it call, for the scoreboard
-state = dict(left=None, note="Starting up", events=0.0, odds={}, kalshi={}, lines={})
+state = dict(day="", budget=0.0, start=0.0, left=None, note="Starting up", events=0.0, odds={}, kalshi={}, lines={})
 now = time.time
 
 
@@ -48,7 +50,7 @@ def schedule():
             start = W.when(e["commence_time"]).timestamp()
             if not now() - 4.5 * 3600 < start < now() + 12 * 3600: continue
             g = games.setdefault(e["id"], dict(id=e["id"], sport=sport, okey=okey, home=e["home_team"], away=e["away_team"], tick={},
-                over=False, score={}, scored=0.0, odds=0.0, fair=None, hist=[], ask={}, bid={}, khist=[], good={}, last={}, seen=now()))
+                over=False, score={}, scored=0.0, odds=0.0, fair=None, hist=[], ask={}, bid={}, khist=[], good={}, last={}, seen=now(), hot=0.0, moved=0.0, gap=SLOW))
             g["start"] = start
             if not g["tick"]: need.append((g, e))
         if need:
@@ -61,20 +63,31 @@ def schedule():
 
 
 def pace():
-    """Seconds between odds checks, spread out so the month's credits last. None means don't spend any."""
+    """Seconds between checks if today's credits were spread evenly over the games left today. None means stop for now."""
     left = state["left"]
-    if left is None: return ODDS_MIN
+    if left is None: return QUICK
     if left < 1000: return None
-    d = datetime.now(timezone.utc); days = ((d.replace(day=28) + timedelta(days=5)).replace(day=1) - d).days + 1
-    today = left / days - OTHER_USE
-    if today <= 0: return None
+    d = datetime.now(timezone.utc) - timedelta(hours=11)        # a new day starts at about 5 AM Central
+    if state["day"] != str(d.date()) or left > state["start"]:
+        days = max(7, ((d.replace(day=28) + timedelta(days=5)).replace(day=1) - d).days + 1)
+        state.update(day=str(d.date()), start=left, budget=left / days)
+    today = state["budget"] - (state["start"] - left) - OTHER_USE * max(0, 1 - d.hour / 19)
+    if today <= 0: return SLOWEST
     minutes = {}
     for g in games.values():
         a, b = max(now(), g["start"]), g["start"] + 2.75 * 3600
         if b > a and not g["over"]:
             lo, hi = minutes.get(g["okey"], (a, b)); minutes[g["okey"]] = (min(lo, a), max(hi, b))
-    need = sum(b - a for a, b in minutes.values()) / 60 * 1.5
-    return min(ODDS_MAX, max(ODDS_MIN, 60 * need / today))
+    return 60 * 1.5 * sum(b - a for a, b in minutes.values()) / 60 / today
+
+
+def wait_for(okey, even):
+    """How long to wait between sportsbook checks for one sport."""
+    mine = [g for g in games.values() if g["okey"] == okey and is_live(g)]
+    hot = any(g["hot"] > now() for g in mine)
+    gap = min(SLOWEST, max(QUICK, even / 2) if hot else max(SLOW, even * 3))
+    for g in mine: g["gap"] = gap
+    return gap
 
 
 def fair_now(event):
@@ -133,7 +146,11 @@ def check_kalshi():
                 a, b = 100 * float(m.get("yes_ask_dollars") or 0), 100 * float(m.get("yes_bid_dollars") or 0)
                 if 1 <= a <= 99: g["ask"][team] = a
                 if a and b: g["bid"][team] = b
-            if len(g["ask"]) == 2: g["khist"] = [x for x in g["khist"] if x[0] > now() - 900] + [(now(), dict(g["ask"]))]
+            if len(g["ask"]) == 2:
+                quick, since = at(g["khist"], now() - 45), at(g["khist"], g["hist"][-1][0]) if g["hist"] else None
+                if quick and moved(g["ask"], quick) >= JUMP: g["moved"] = now(); g["hot"] = now() + HOT
+                if since and moved(g["ask"], since) >= JUMP: g["hot"] = max(g["hot"], now() + QUICK + 20)
+                g["khist"] = [x for x in g["khist"] if x[0] > now() - 900] + [(now(), dict(g["ask"]))]
 
 
 def at(hist, t):
@@ -142,15 +159,19 @@ def at(hist, t):
     return old[-1] if old else None
 
 
+def moved(a, b): return max((abs(a[x] - b[x]) for x in a if x in b), default=0.0)
+
+
 def judge(g):
     """What to show for one game: a verdict per team and one line about what just happened."""
-    t, fresh = now(), g["fair"] and now() - g["odds"] <= FRESH + 30
-    jump = 0.0
+    t, age = now(), now() - g["odds"]
     then = at(g["khist"], g["hist"][-1][0]) if g["hist"] else None
-    if then: jump = max(abs(g["ask"].get(x, v) - v) for x, v in then.items())
+    jump = moved(g["ask"], then) if then else 0.0
+    # in a quiet game, odds from a few minutes ago still count as long as Kalshi hasn't moved either
+    fresh = bool(g["fair"]) and (age <= FRESH + 30 or (jump < 2 and age <= min(g["gap"], 330) + 90))
     swing = 0.0
     if len(g["hist"]) > 1: swing = max(abs(g["hist"][-1][1][x] - g["hist"][-2][1][x]) for x in g["fair"])
-    hold = t - g["scored"] < SETTLE or jump >= 5 or swing >= 6
+    hold = t - g["scored"] < SETTLE or t - g["moved"] < SETTLE or jump >= 5 or swing >= 6
     teams, news = [], ""
     for team in (g["away"], g["home"]):
         p, w, k = g["ask"].get(team), g["fair"].get(team) if fresh else None, "none"
@@ -164,7 +185,8 @@ def judge(g):
             # a deal has to still be there on the next sportsbook check before we call it
             if k == "good":
                 first = g["good"].setdefault(team, g["odds"])
-                if first == g["odds"]: k = "wait"
+                if first == g["odds"] or age > FRESH + 30: k = "wait"; g["hot"] = max(g["hot"], t + QUICK + 20)
+                elif age > 80: g["hot"] = max(g["hot"], t + 20)      # get fresh odds before these go stale
             elif k != "wait": g["good"].pop(team, None)
             before, was = at(g["khist"], t - 240), at(g["hist"], t - 240)
             if k == "good" and before and was:
@@ -193,10 +215,10 @@ def worker():
         try:
             if now() - last["events"] > 300: last["events"] = now(); schedule()
             live = sorted({g["okey"] for g in games.values() if is_live(g)})
-            gap = pace()
-            state["note"] = "No games on right now" if not live else "Out of credits for now, live is paused" if gap is None else f"Checking every {gap:.0f} seconds"
-            for okey in live if gap is not None else []:
-                if now() - state["odds"].get(okey, 0) >= gap:
+            even = pace()
+            state["note"] = "No games on right now" if not live else "Out of credits for now, live is paused" if even is None else "Watching: " + ", ".join(f"{next(s[0] for s in SPORTS if s[1] == k)} every {wait_for(k, even):.0f} seconds" for k in live)
+            for okey in live if even is not None else []:
+                if now() - state["odds"].get(okey, 0) >= wait_for(okey, even):
                     state["odds"][okey] = now(); turn[okey] = turn.get(okey, -1) + 1
                     check_odds(okey, turn[okey] % 2 == 0)
             if live and now() - last["kalshi"] >= KALSHI_EVERY: last["kalshi"] = now(); check_kalshi()
@@ -214,7 +236,7 @@ class Page(BaseHTTPRequestHandler):
         if path == "/live.json": body = state.get("json") or b'{"t":0,"games":[]}'
         elif path == "/calls.json": body = state.get("calls") or b"[]"
         elif path in ("/", "/health"):
-            body = json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"],
+            body = json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"], used_today=state["start"] - (state["left"] or 0) if state["start"] else 0,
                 games_today=len(games), live=sum(map(is_live, games.values())), matched=sum(bool(g["tick"]) for g in games.values()))).encode()
         else: self.send_error(404); return
         self.send_response(200)
