@@ -373,7 +373,7 @@ def alert_page(said=""):
 
 
 # ---------- owner only: does guessing gold from past ups and downs work?
-GOLD = dict(busy=False, note="", rows=None, at=0.0)
+GOLD = dict(busy=False, note="", rows=None, at=0.0, tick={})   # tick: when a market ended -> its name on Kalshi
 NEED = 0.5175   # how often you have to be right to break even paying 50 cents plus Kalshi's fee
 
 
@@ -386,7 +386,7 @@ def gold_fetch():
             if cursor: q["cursor"] = cursor
             d, _ = W.get(f"{W.KALSHI}/markets?" + urllib.parse.urlencode(q))
             for m in d.get("markets", []):
-                if m.get("result") in ("yes", "no") and m.get("close_time"): got[int(W.when(m["close_time"]).timestamp())] = int(m["result"] == "yes")
+                if m.get("result") in ("yes", "no") and m.get("close_time"): t = int(W.when(m["close_time"]).timestamp()); got[t] = int(m["result"] == "yes"); GOLD["tick"][t] = m.get("ticker", "")
             GOLD["note"] = f"{len(got):,} results so far"
             cursor = d.get("cursor") or ""
             if not cursor or not d.get("markets"): break
@@ -440,7 +440,8 @@ def gold_page():
 
 
 # ---------- owner only: the live gold screen
-GLIVE, GLOCK, BOSS = dict(at=0.0, now=None, ok=0.0), threading.Lock(), {}
+GLIVE, GLOCK, BOSS = dict(at=0.0, now=None, ok=0.0, end=0, line=[]), threading.Lock(), {}
+GMIN, MARKS, KEEP = dict(busy=False, at=0.0, book=None), (1, 5, 10, 13), 800   # KEEP: how many finished markets the "how often it's right" bars look at
 LOOK, ENOUGH = 3, 50   # how many past results make a pattern, and how many times we must have seen it before guessing
 
 
@@ -456,6 +457,55 @@ def gold_start():
     GOLD.update(busy=True, note="Starting"); threading.Thread(target=gold_fetch, daemon=True).start()
 
 
+def minutes(tick, end):
+    """Kalshi's price at the end of each minute of one 15-minute market: [minute, price to sell Up, price to buy Up]."""
+    d, _ = W.get(f"{W.KALSHI}/series/KXGOLD15M/markets/{urllib.parse.quote(tick, safe='')}/candlesticks?" + urllib.parse.urlencode(dict(start_ts=end - 900, end_ts=end, period_interval=1)))
+    out = []
+    for c in d.get("candlesticks") or []:
+        i = round((c["end_period_ts"] - end + 900) / 60)
+        b, a = (100 * float((c.get(k) or {}).get("close_dollars") or 0) for k in ("yes_bid", "yes_ask"))
+        if 0 < i < 15 and 0 < b < a < 100: out.append([i, round(b, 1), round(a, 1)])
+    return out
+
+
+def gold_minutes():
+    """Collect the minute-by-minute prices of the newest finished markets. Saved, so each one is only asked for once."""
+    f, bad = W.HOME.parent / "gold_minutes.json", 0
+    def save():
+        f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".new"); tmp.write_text(json.dumps(GMIN["book"])); tmp.replace(f)
+    try:
+        if GMIN["book"] is None:
+            try: GMIN["book"] = json.loads(f.read_text())
+            except (OSError, ValueError): GMIN["book"] = {}
+        want = [(t, up) for t, up in reversed(GOLD["rows"][-KEEP:]) if str(t) not in GMIN["book"] and GOLD["tick"].get(t)]
+        for n, (t, up) in enumerate(want):
+            try: GMIN["book"] = {**GMIN["book"], str(t): [up, minutes(GOLD["tick"][t], t)]}
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                bad += 1; print("Gold minutes:", type(e).__name__, getattr(e, "code", ""))
+                if bad > 5: break
+                time.sleep(5)
+            if n % 50 == 49: save()
+            time.sleep(0.25)
+        for k in sorted(GMIN["book"], key=int)[:-KEEP]: GMIN["book"] = {x: v for x, v in GMIN["book"].items() if x != k}
+        save()
+    except OSError as e: print("Gold minutes:", type(e).__name__)
+    finally: GMIN.update(busy=False, at=now())
+
+
+def gold_bars():
+    """How often the side Kalshi's price leaned to ended up winning, by how far into the 15 minutes it was. And what betting it would have made."""
+    out, book = [], list((GMIN["book"] or {}).values())
+    for m in MARKS:
+        n = k = 0; cents = 0.0
+        for up, line in book:
+            here = [x for x in line if m - 2 < x[0] <= m]     # that minute, or the one before if nothing changed
+            if not here or here[-1][1] + here[-1][2] == 100: continue
+            _, b, a = here[-1]; say = b + a > 100; cost = a if say else 100 - b
+            n += 1; k += say == bool(up); cents += 100 * (say == bool(up)) - cost - W.fee(cost)
+        out.append(dict(m=m, n=n, right=round(100 * k / n) if n >= 50 else None, cents=round(cents / n, 1) if n >= 50 else None))
+    return out
+
+
 def gold_check():
     """Ask Kalshi for the 15 minutes going on now and the last few results. It's free, and never more than once every 8 seconds."""
     with GLOCK:
@@ -465,11 +515,19 @@ def gold_check():
         t, new, live = now(), {}, None
         for m in d.get("markets", []):
             end = W.when(m["close_time"]).timestamp()
-            if m.get("result") in ("yes", "no"): new[int(end)] = int(m["result"] == "yes")
+            if m.get("result") in ("yes", "no"): new[int(end)] = int(m["result"] == "yes"); GOLD["tick"][int(end)] = m.get("ticker", "")
             elif t < end <= t + 960 and (live is None or end < live["end"]):
                 bid, up, down = (100 * float(m.get(k) or 0) for k in ("yes_bid_dollars", "yes_ask_dollars", "no_ask_dollars"))
                 if not down and bid: down = 100 - bid
-                live = dict(end=int(end), up=round(up) if 1 <= up <= 99 else None, down=round(down) if 1 <= down <= 99 else None)
+                ok = bid and 1 <= up <= 99
+                live = dict(end=int(end), tick=m.get("ticker", ""), up=round(up) if ok else None, down=round(down) if ok and 1 <= down <= 99 else None, mid=round((bid + up) / 2, 1) if ok else None)
+        if live:   # the line on the chart. A new 15 minutes starts by asking Kalshi for the part we missed
+            if GLIVE["end"] != live["end"]:
+                try: line = [[60 * i, round((b + a) / 2, 1)] for i, b, a in minutes(live["tick"], live["end"])]
+                except (OSError, ValueError, KeyError, TypeError): line = []
+                GLIVE.update(end=live["end"], line=line)
+            sec = round(t - live["end"] + 900)
+            if live["mid"] is not None and sec >= 0: GLIVE["line"] = [x for x in GLIVE["line"] if x[0] < sec][-400:] + [[sec, live["mid"]]]
         GLIVE.update(now=live, ok=t)
         if GOLD["rows"] and new: GOLD["rows"] = sorted({**dict(GOLD["rows"]), **new}.items())
 
@@ -506,42 +564,65 @@ def gold_json():
     live = GLIVE["now"]
     if live and live["end"] <= t: live = None
     if live and live["end"] - 900 - rows[-1][0] > 4 * 3600 and not GOLD["busy"] and t - GOLD["at"] > 3600: gold_start()   # we missed some, get them all again
-    return dict(t=t, live=live, last=[u for _, u in rows[-8:]], guess=gold_guess(rows, live and live["end"]))
+    if not GMIN["busy"] and not GOLD["busy"] and t - GMIN["at"] > 600: GMIN["busy"] = True; threading.Thread(target=gold_minutes, daemon=True).start()
+    return dict(t=t, live=live, line=GLIVE["line"] if live else [], bars=gold_bars(), last=[u for _, u in rows[-8:]], guess=gold_guess(rows, live and live["end"]))
 
 
-GOLD_CSS = """<style>[hidden]{display:none!important}.g{border:2px solid #17120a;border-radius:18px;padding:22px 20px;background:#fff;text-align:center}.g p{margin:0 auto}.big{font-size:clamp(52px,17vw,88px);font-weight:900;line-height:1;margin:10px 0}.up{color:#0b7a3b}.dn{color:#c40018}.row{display:flex;justify-content:center;gap:6px;margin:8px 0 0}.row i{font-style:normal;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:15px}.row .u{background:#0b7a3b}.row .d{background:#c40018}.k{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.k div{border:2px solid #d8cfb4;border-radius:14px;padding:12px;text-align:center}.k b{display:block;font-size:30px;font-weight:900}.lab{font-weight:800;margin:26px 0 0}#say{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:10px;background:#17120a;color:#fff;font-weight:800}</style>"""
+GOLD_CSS = """<style>[hidden]{display:none!important}body{background:#0d0c0a;color:#fffdf5}main{padding-top:20px}footer{background:#0d0c0a!important;color:#a39d8c!important;border-top:1px solid #2c2923!important}footer *{color:#a39d8c!important}
+.t{display:flex;justify-content:space-between;align-items:center;padding:18px 0 4px}#left{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}.gr{color:#a39d8c;font-size:16px}h1{font-size:30px;margin:22px 0 14px}h2{font-size:26px;margin:44px 0 14px}
+.g{border:1px solid #35312a;border-radius:20px;background:#161410;padding:22px 20px 16px}.g p{margin:0}.big{font-size:clamp(56px,19vw,92px);font-weight:900;line-height:1;margin:8px 0 12px;letter-spacing:-.02em}.up{color:#35d07f}.dn{color:#ff5c67}#ch{font-size:21px;font-weight:700}svg{display:block;width:100%;height:auto;margin-top:14px}
+.k{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.k div{border:1px solid #35312a;border-radius:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700}.k b{font-size:28px;font-weight:900}
+.b{display:grid;grid-template-columns:84px 1fr 52px;gap:12px;align-items:center;margin:0 0 14px;font-weight:700}.b s{display:block;height:20px;border-radius:6px;background:#2c2923;position:relative;overflow:hidden}.b s u{position:absolute;inset:0 auto 0 0;background:#ffd91a;border-radius:6px}.b s i{position:absolute;left:50%;top:0;bottom:0;border-left:2px dashed #0d0c0a}.b span:last-child{text-align:right}
+.row{display:flex;gap:6px;margin:0 0 12px}.row i{font-style:normal;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:14px;background:#161410;border:1px solid #35312a}</style>"""
 GOLD_JS = """<script>
-var $=function(i){return document.getElementById(i)},end=0,off=0;
+var $=function(i){return document.getElementById(i)},end=0,off=0,NS="http://www.w3.org/2000/svg";
 function put(i,t){$(i).textContent=t}
-function big(t,c){$("big").textContent=t;$("big").className="big "+c}
-function clock(){var s=Math.max(0,Math.round(end-(Date.now()/1000+off)));put("left",end?(s?Math.floor(s/60)+":"+("0"+s%60).slice(-2)+" left":"Time's up. Next one is loading."):"")}
+function big(t,c,why){put("big",t);$("big").className="big "+c;put("ch",why)}
+function hm(s){return new Date(s*1000).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
+function clock(){var s=Math.max(0,Math.round(end-(Date.now()/1000+off)));put("left",end?(s?Math.floor(s/60)+":"+("0"+s%60).slice(-2)+" left":"Next one loading"):"")}
+function el(n,a,t){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t)e.textContent=t;$("svg").appendChild(e)}
+function chart(L,c){$("svg").textContent="";$("svg").setAttribute("hidden","");if(L.length<2)return;$("svg").removeAttribute("hidden");
+ var X=function(s){return 2+s/900*330},Y=function(v){return 8+(100-v)*1.1},z=L[L.length-1],gr="#a39d8c";
+ el("line",{x1:2,x2:332,y1:Y(50),y2:Y(50),stroke:"#6b6557","stroke-dasharray":"4 4"});
+ el("polyline",{points:L.map(function(p){return X(p[0]).toFixed(1)+","+Y(p[1]).toFixed(1)}).join(" "),fill:"none",stroke:c,"stroke-width":2.5,"stroke-linejoin":"round"});
+ el("circle",{cx:X(z[0]),cy:Y(z[1]),r:5,fill:c});
+ el("text",{x:2,y:134,fill:gr,"font-size":12},"Start");el("text",{x:332,y:134,fill:gr,"font-size":12,"text-anchor":"end"},"15 min");
+ el("text",{x:338,y:Y(100)+8,fill:gr,"font-size":12},"Up");el("text",{x:338,y:Y(0),fill:gr,"font-size":12},"Down")}
 function draw(d){
- off=d.t-Date.now()/1000;$("more").hidden=!!d.wait;$("say").hidden=true;
- if(d.wait){end=0;big("...","");put("why",d.wait);return clock()}
- var g=d.guess,L=d.live;end=L?L.end:0;
- var r=$("last");r.textContent="";d.last.forEach(function(u){var i=document.createElement("i");i.className=u?"u":"d";i.textContent=u?"\u25B2":"\u25BC";i.setAttribute("aria-label",u?"up":"down");r.appendChild(i)});
- if(!L){big("Closed","");put("why","No 15-minute gold market is open right now.")}
- else if(!g.ready){big("...","");put("why","Waiting for the last result to come in.")}
- else if(g.up===null){big("No guess","");put("why","This hasn't happened enough times before.")}
- else{var p=g.up,w=g.pattern.map(function(u){return u?"up":"down"}).join(", ");
-  p>50?big("\u25B2 Up","up"):p<50?big("\u25BC Down","dn"):big("Even","");
-  put("why","The last 3 went "+w+". After that, gold went "+(p<50?"down "+(100-p):"up "+p)+" out of 100 times.");
-  $("say").hidden=false;put("say",g.beat?"Beating the fee so far":"Basically a coin flip")}
+ off=d.t-Date.now()/1000;$("more").hidden=!!d.wait;$("k").hidden=!!d.wait;
+ if(d.wait){end=0;put("when","");big("...","",d.wait);chart([]);return clock()}
+ var g=d.guess,L=d.live;end=L?L.end:0;put("when",L?hm(L.end-900)+" to "+hm(L.end):"");
+ $("k").hidden=!L||!L.up;
+ if(!L){big("Closed","","No 15-minute gold market is open right now.");chart([])}
+ else if(L.mid===null){big("...","","Kalshi has no price on this one yet.");chart([])}
+ else{var p=Math.round(L.mid),u=L.mid>50;
+  if(p>=45&&p<=55)big("Toss-up","","Too close to call right now");
+  else big(u?"\u25B2 UP":"\u25BC DOWN",u?"up":"dn",(u?p:100-p)+"% chance it finishes "+(u?"higher":"lower"));
+  chart(d.line,p>=45&&p<=55?"#ffd91a":u?"#35d07f":"#ff5c67")}
  put("ku",L&&L.up?L.up+"\u00A2":"-");put("kd",L&&L.down?L.down+"\u00A2":"-");
- put("score",g.n?"Right "+g.right+"% of the time":"No guesses yet");put("n",g.n?"That's from "+g.n.toLocaleString()+" past guesses. You need about 52% just to break even.":"");
+ var B=$("bars"),ok=d.bars.filter(function(b){return b.right!==null});B.textContent="";
+ ok.forEach(function(b){var r=document.createElement("div"),a=document.createElement("span"),s=document.createElement("s"),f=document.createElement("u"),i=document.createElement("i"),z=document.createElement("span");
+  r.className="b";a.textContent=b.m+" min in";f.style.width=b.right+"%";z.textContent=b.right+"%";s.appendChild(f);s.appendChild(i);r.appendChild(a);r.appendChild(s);r.appendChild(z);B.appendChild(r)});
+ put("bn",ok.length?"From the last "+ok[0].n.toLocaleString()+" finished markets. The dashed line is a coin flip.":"Counting past markets. This takes a few minutes the first time.");
+ var t=d.bars[2];$("m").hidden=t.cents===null;if(t.cents!==null)put("mt","Betting $1 contracts on every call 10 minutes in would have "+(t.cents>=0?"made":"lost")+" about "+Math.abs(t.cents)+"\u00A2 each, after Kalshi's fee.");
+ var r=$("last");r.textContent="";d.last.forEach(function(u){var i=document.createElement("i");i.className=u?"up":"dn";i.textContent=u?"\u25B2":"\u25BC";i.setAttribute("aria-label",u?"up":"down");r.appendChild(i)});
+ put("past",!L?"":!g.ready?"Waiting for the last result to come in.":g.up===null?"This hasn't happened enough times before.":"After "+g.pattern.map(function(u){return u?"up":"down"}).join(", ")+", gold went "+(g.up<50?"down "+(100-g.up):"up "+g.up)+" out of 100 times.");
+ put("pn",g.n?"Guessing this way was right "+g.right+"% of the time. You need about 52% to break even.":"");
  clock()}
-function load(){fetch("/gold.json").then(function(r){if(!r.ok)throw 0;return r.json()}).then(draw).catch(function(){end=0;$("say").hidden=true;$("more").hidden=true;big("...","");put("why","Lost connection. Trying again.");clock()})}
+function load(){fetch("/gold.json").then(function(r){if(!r.ok)throw 0;return r.json()}).then(draw).catch(function(){end=0;$("more").hidden=$("k").hidden=true;big("...","","Lost connection. Trying again.");chart([]);clock()})}
 load();setInterval(load,10000);setInterval(clock,1000);
 </script>"""
 
 
 def gold_live():
-    return HEAD + GOLD_CSS + """<header style="padding-bottom:22px"><div class="w"><div class="top"><a class="logo" href="/app" style="text-decoration:none">Worth It?</a><b id="left"></b></div><h1 style="margin-bottom:0">Gold, these 15 minutes</h1></div></header>
-<main class="w" style="padding-top:22px"><div class="g"><p><b>The past says</b></p><div class="big" id="big">...</div><p id="why">Loading.</p><span id="say" hidden></span></div>
-<div id="more" hidden><p class="lab">Last 8, newest on the right</p><div class="row" id="last" style="justify-content:flex-start"></div>
-<p class="lab">Kalshi's price right now</p><div class="k"><div>Up<b class="up" id="ku">-</b></div><div>Down<b class="dn" id="kd">-</b></div></div>
-<p class="lab">How good are these guesses?</p><p style="margin:0"><b id="score" style="font-size:24px"></b></p><p id="n"></p></div>
-<p class="s" style="margin-top:22px">Only you can see this page. <a href="/gold/test">See the full test</a></p></main>""" + GOLD_JS + FOOT
+    return HEAD + GOLD_CSS + """<main class="w"><div class="t"><a class="logo" href="/app" style="text-decoration:none">Worth It?</a><span id="left"></span></div>
+<h1>Will gold go up or down?</h1><div class="g"><p class="gr">Right now <span id="when"></span></p><div class="big" id="big">...</div><p id="ch">Loading.</p><svg id="svg" viewBox="0 0 376 140" role="img" aria-label="How the chance of up has moved" hidden></svg></div>
+<div class="k" id="k" hidden><div>Up<b class="up" id="ku">-</b></div><div>Down<b class="dn" id="kd">-</b></div></div>
+<div id="more" hidden><p class="gr" style="margin-top:12px">Live from Kalshi's prices.</p>
+<h2>How often the call is right</h2><div id="bars"></div><p class="gr" id="bn"></p>
+<div id="m"><h2>Would it make money?</h2><p id="mt"></p><p class="gr">Being right a lot isn't the same as making money. The later it gets, the more it costs to bet.</p></div>
+<h2>What the past says</h2><div class="row" id="last"></div><p id="past"></p><p class="gr" id="pn"></p></div>
+<p class="gr" style="margin-top:30px">Only you can see this page. <a href="/gold/test">Full test</a></p></main>""" + GOLD_JS + FOOT
 
 
 def record():
