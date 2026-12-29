@@ -429,7 +429,7 @@ def gold_test(rows):
 def gold_page():
     if (GOLD["rows"] is None or now() - GOLD["at"] > 86400) and not GOLD["busy"] and now() - GOLD["at"] > 60:
         GOLD.update(busy=True, note="Starting"); threading.Thread(target=gold_fetch, daemon=True).start()
-    if GOLD["busy"] or not GOLD["rows"]: return note("Gold test", f"Getting past results from Kalshi. {html.escape(GOLD['note'])}", '<a class="go" href="/gold">Check again</a>')
+    if GOLD["busy"] or not GOLD["rows"]: return note("Gold test", f"Getting past results from Kalshi. {html.escape(GOLD['note'])}", '<a class="go" href="/gold/test">Check again</a>')
     rows = GOLD["rows"]
     if len(rows) < 200: return note("Gold test", f"Only {len(rows)} past results came back. That's not enough to tell anything. {html.escape(GOLD['note'])}")
     res = gold_test(rows); day = lambda t: datetime.fromtimestamp(t).strftime("%b %d").replace(" 0", " ")
@@ -437,6 +437,111 @@ def gold_page():
     top = f"{len(ok)} of {len(res)} ideas beat the fee so far. Send Claude a screenshot." if ok else f"None of the {len(res)} ideas beat the fee."
     lines = "".join(f'<li><b>{n}</b>Right {100 * p:.1f}% of {c:,} tries. {"Made" if m > 0 else "Lost"} about {abs(m):.1f}¢ a bet.{" <b>Passed the test</b>" if g else ""}</li>' for n, c, p, m, g in res)
     return HEAD + f'''<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It?</a></div><h1>Gold test</h1><p><b>{top}</b></p><p>{len(rows):,} past 15-minute results, {day(rows[0][0])} to {day(rows[-1][0])}. {html.escape(GOLD["note"])}</p></div></header><main class="w" style="padding-top:24px"><p>You need to be right about 52% of the time to break even. Gold went up {100 * sum(u for _, u in rows) / len(rows):.1f}% of the time.</p><ul>{lines}</ul><p class="s">Only you can see this page. It assumes every bet costs 50¢ plus Kalshi's fee. Real prices are often higher, so real results would usually be worse. An idea only passes if it wins by more than luck can explain, in both the older and newer results.</p></main>''' + FOOT
+
+
+# ---------- owner only: the live gold screen
+GLIVE, GLOCK, BOSS = dict(at=0.0, now=None, ok=0.0), threading.Lock(), {}
+LOOK, ENOUGH = 3, 50   # how many past results make a pattern, and how many times we must have seen it before guessing
+
+
+def boss(user):
+    """Is this the owner? Remembered for 5 minutes, because the gold screen asks every few seconds."""
+    t, ok = BOSS.get(user, (0, False))
+    if user and now() - t > 300: ok = owner(user); BOSS.clear(); BOSS[user] = (now(), ok)
+    return bool(user) and ok
+
+
+def gold_start():
+    if GOLD["busy"] or now() - GOLD["at"] < 60: return
+    GOLD.update(busy=True, note="Starting"); threading.Thread(target=gold_fetch, daemon=True).start()
+
+
+def gold_check():
+    """Ask Kalshi for the 15 minutes going on now and the last few results. It's free, and never more than once every 8 seconds."""
+    with GLOCK:
+        if now() - GLIVE["at"] < 8: return
+        GLIVE["at"] = now()
+        d, _ = W.get(f"{W.KALSHI}/markets?" + urllib.parse.urlencode(dict(series_ticker="KXGOLD15M", min_close_ts=int(now()) - 4 * 3600, limit=1000)))
+        t, new, live = now(), {}, None
+        for m in d.get("markets", []):
+            end = W.when(m["close_time"]).timestamp()
+            if m.get("result") in ("yes", "no"): new[int(end)] = int(m["result"] == "yes")
+            elif t < end <= t + 960 and (live is None or end < live["end"]):
+                bid, up, down = (100 * float(m.get(k) or 0) for k in ("yes_bid_dollars", "yes_ask_dollars", "no_ask_dollars"))
+                if not down and bid: down = 100 - bid
+                live = dict(end=int(end), up=round(up) if 1 <= up <= 99 else None, down=round(down) if 1 <= down <= 99 else None)
+        GLIVE.update(now=live, ok=t)
+        if GOLD["rows"] and new: GOLD["rows"] = sorted({**dict(GOLD["rows"]), **new}.items())
+
+
+def gold_guess(rows, end):
+    """Find every other time the last 3 went the same way, and see what came next. Also grade that method on every past result,
+    each time only using what came before it."""
+    seen, right, tries, half = {}, [0, 0], [0, 0], rows[len(rows) // 2][0]
+    past, last = [], None
+    for t, up in rows:
+        if last is None or t - last > 960: past = []      # a gap in trading starts over
+        if len(past) == LOOK:
+            c = seen.setdefault(tuple(past), [0, 0])
+            if sum(c) >= ENOUGH and c[0] != c[1]: h = int(t >= half); tries[h] += 1; right[h] += (c[1] > c[0]) == bool(up)
+            c[up] += 1
+        past = (past + [up])[-LOOK:]; last = t
+    n, k = sum(tries), sum(right)
+    beat = bool(n) and k / n - 2.5 * (0.25 / n) ** 0.5 > NEED and all(b and a / b > NEED for a, b in zip(right, tries))
+    out = dict(n=n, right=round(100 * k / n, 1) if n else None, beat=beat, ready=False)
+    if end and len(past) == LOOK and last == end - 900:    # only guess when the result right before this one is in
+        c = seen.get(tuple(past), [0, 0])
+        out.update(ready=True, pattern=past, times=sum(c), up=round(100 * c[1] / sum(c)) if sum(c) >= ENOUGH else None)
+    return out
+
+
+def gold_json():
+    if GOLD["rows"] is None: gold_start()
+    try: gold_check()
+    except (OSError, ValueError, KeyError, TypeError) as e: print("Gold check failed:", type(e).__name__)
+    rows, t = GOLD["rows"], now()
+    if not rows or len(rows) < 200:
+        return dict(t=t, wait="Getting past results from Kalshi. This takes about a minute." if GOLD["busy"] or not rows else "Kalshi didn't send enough past results yet.")
+    if t - GLIVE["ok"] > 60: return dict(t=t, wait="Can't reach Kalshi right now. Trying again.")
+    live = GLIVE["now"]
+    if live and live["end"] <= t: live = None
+    if live and live["end"] - 900 - rows[-1][0] > 4 * 3600 and not GOLD["busy"] and t - GOLD["at"] > 3600: gold_start()   # we missed some, get them all again
+    return dict(t=t, live=live, last=[u for _, u in rows[-8:]], guess=gold_guess(rows, live and live["end"]))
+
+
+GOLD_CSS = """<style>[hidden]{display:none!important}.g{border:2px solid #17120a;border-radius:18px;padding:22px 20px;background:#fff;text-align:center}.g p{margin:0 auto}.big{font-size:clamp(52px,17vw,88px);font-weight:900;line-height:1;margin:10px 0}.up{color:#0b7a3b}.dn{color:#c40018}.row{display:flex;justify-content:center;gap:6px;margin:8px 0 0}.row i{font-style:normal;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:15px}.row .u{background:#0b7a3b}.row .d{background:#c40018}.k{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.k div{border:2px solid #d8cfb4;border-radius:14px;padding:12px;text-align:center}.k b{display:block;font-size:30px;font-weight:900}.lab{font-weight:800;margin:26px 0 0}#say{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:10px;background:#17120a;color:#fff;font-weight:800}</style>"""
+GOLD_JS = """<script>
+var $=function(i){return document.getElementById(i)},end=0,off=0;
+function put(i,t){$(i).textContent=t}
+function big(t,c){$("big").textContent=t;$("big").className="big "+c}
+function clock(){var s=Math.max(0,Math.round(end-(Date.now()/1000+off)));put("left",end?(s?Math.floor(s/60)+":"+("0"+s%60).slice(-2)+" left":"Time's up. Next one is loading."):"")}
+function draw(d){
+ off=d.t-Date.now()/1000;$("more").hidden=!!d.wait;$("say").hidden=true;
+ if(d.wait){end=0;big("...","");put("why",d.wait);return clock()}
+ var g=d.guess,L=d.live;end=L?L.end:0;
+ var r=$("last");r.textContent="";d.last.forEach(function(u){var i=document.createElement("i");i.className=u?"u":"d";i.textContent=u?"\u25B2":"\u25BC";i.setAttribute("aria-label",u?"up":"down");r.appendChild(i)});
+ if(!L){big("Closed","");put("why","No 15-minute gold market is open right now.")}
+ else if(!g.ready){big("...","");put("why","Waiting for the last result to come in.")}
+ else if(g.up===null){big("No guess","");put("why","This hasn't happened enough times before.")}
+ else{var p=g.up,w=g.pattern.map(function(u){return u?"up":"down"}).join(", ");
+  p>50?big("\u25B2 Up","up"):p<50?big("\u25BC Down","dn"):big("Even","");
+  put("why","The last 3 went "+w+". After that, gold went "+(p<50?"down "+(100-p):"up "+p)+" out of 100 times.");
+  $("say").hidden=false;put("say",g.beat?"Beating the fee so far":"Basically a coin flip")}
+ put("ku",L&&L.up?L.up+"\u00A2":"-");put("kd",L&&L.down?L.down+"\u00A2":"-");
+ put("score",g.n?"Right "+g.right+"% of the time":"No guesses yet");put("n",g.n?"That's from "+g.n.toLocaleString()+" past guesses. You need about 52% just to break even.":"");
+ clock()}
+function load(){fetch("/gold.json").then(function(r){if(!r.ok)throw 0;return r.json()}).then(draw).catch(function(){end=0;$("say").hidden=true;$("more").hidden=true;big("...","");put("why","Lost connection. Trying again.");clock()})}
+load();setInterval(load,10000);setInterval(clock,1000);
+</script>"""
+
+
+def gold_live():
+    return HEAD + GOLD_CSS + """<header style="padding-bottom:22px"><div class="w"><div class="top"><a class="logo" href="/app" style="text-decoration:none">Worth It?</a><b id="left"></b></div><h1 style="margin-bottom:0">Gold, these 15 minutes</h1></div></header>
+<main class="w" style="padding-top:22px"><div class="g"><p><b>The past says</b></p><div class="big" id="big">...</div><p id="why">Loading.</p><span id="say" hidden></span></div>
+<div id="more" hidden><p class="lab">Last 8, newest on the right</p><div class="row" id="last" style="justify-content:flex-start"></div>
+<p class="lab">Kalshi's price right now</p><div class="k"><div>Up<b class="up" id="ku">-</b></div><div>Down<b class="dn" id="kd">-</b></div></div>
+<p class="lab">How good are these guesses?</p><p style="margin:0"><b id="score" style="font-size:24px"></b></p><p id="n"></p></div>
+<p class="s" style="margin-top:22px">Only you can see this page. <a href="/gold/test">See the full test</a></p></main>""" + GOLD_JS + FOOT
 
 
 def record():
@@ -601,7 +706,9 @@ class Page(BaseHTTPRequestHandler):
         if path.startswith("/experiences/"):  # what opens inside Whop when someone taps an alert. No picks on it.
             return self.reply(HEAD + '<main class="w"><h2>Worth It?</h2><p>Your picks are on the Worth It? website.</p><p><a class="go" target="_blank" rel="noopener" href="/app">Open Worth It?</a></p></main></body></html>',
                               frame="frame-ancestors https://whop.com https://*.whop.com")
-        if path == "/gold" and owner(unseal("user", self.cookie("who"))): return self.reply(gold_page())
+        if path in ("/gold", "/gold.json", "/gold/test") and boss(unseal("user", self.cookie("who"))):
+            if path == "/gold.json": return self.reply(json.dumps(gold_json()), "application/json")
+            return self.reply(gold_live() if path == "/gold" else gold_page())
         if path == "/alerts":
             if owner(unseal("user", self.cookie("who"))): return self.reply(alert_page())
         if path not in ("/app", "/live.json", "/deals.json"): return self.reply(note("Page not found", "That page isn't here."), code=404)
