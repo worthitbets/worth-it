@@ -724,7 +724,7 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 <section id="t-parlays" role="tabpanel" aria-labelledby="tab-parlays"><h2>Parlays</h2><p>A parlay is a few bets in one. <b>All of them have to win.</b></p>
 <div class="sty" id="sty"></div><div id="par"></div></section>
 <section id="t-pro" role="tabpanel" aria-labelledby="tab-pro"><h2>Your account</h2><p>You're signed in with Whop.</p>
-<div class="plan"><h3>Your membership</h3><p style="margin:8px 0 12px">$19.99 a month after your free trial. To cancel or change your card, go to your memberships on Whop.</p><a class="go" href="https://whop.com/" target="_blank" rel="noopener">Open Whop</a></div>
+<div class="plan"><h3>Your membership</h3><p style="margin:8px 0 12px">$19.99 a month. To cancel or change your card, go to your memberships on Whop.</p><a class="go" href="https://whop.com/" target="_blank" rel="noopener">Open Whop</a></div>
 <form method="post" action="/logout"><button>Sign out</button></form><p class="s" style="margin-top:14px">Good prices still lose a lot. Only bet money you can lose.</p></section>
 <section id="t-results" role="tabpanel" aria-labelledby="tab-results"><h2>Parlays that hit</h2>@@HITS@@<p class="s">We lock in one parlay of each kind every day, usually 3 picks, and count every one, win or lose. Payouts are estimates.</p>
 <h2 class="sp">Single bets we called Worth it</h2><div class="st">@@STATS@@</div><p class="s">Still testing. A short winning streak proves nothing.</p><ul id="log">@@HIST@@</ul></section>

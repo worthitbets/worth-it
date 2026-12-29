@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Worth It? member site. Runs all day on Railway. It shows a public front page, lets people sign in
-with Whop, and only shows the picks to people with a paid (or trial) membership.
+with Whop, and only shows the picks to people with a paid membership.
 
 It only looks at prices. It never places a bet.
 
@@ -390,7 +390,7 @@ FOOT = '<footer><div class="w"><p><b>Information only, not betting advice.</b> 2
 
 def front():
     one, many = record()
-    buy = f'<a class="go" href="{html.escape(LINK)}">Start 3 days free</a><p class="price">Then $19.99 a month. It renews until you cancel, and you can cancel anytime.</p>' if OPEN else '<p class="price">Opening soon.</p>'
+    buy = f'<a class="go" href="{html.escape(LINK)}">Join for $19.99 a month</a><p class="price">It renews every month until you cancel. You can cancel anytime.</p>' if OPEN else '<p class="price">Opening soon.</p>'
     return HEAD + f"""<header><div class="w"><div class="top"><span class="logo">Worth It?</span><a class="in" href="/login">Sign in</a></div>
 <h1>Is that bet a good deal?</h1><p>We compare Kalshi's sports prices with what the sportsbooks think, then tell you if the price is worth it.</p>{buy}</div></header>
 <main class="w"><h2>What you see</h2><div class="ex"><span><b>Underdogs to win</b>You pay 31¢. We think it's worth 35¢.</span><span class="chip">Worth it</span></div><p class="s" style="margin-top:8px">Example only, not a real game.</p>
@@ -403,7 +403,7 @@ def note(title, text, button=""):
 
 
 def locked():
-    buy = f'<a class="go" href="{html.escape(LINK)}">Start 3 days free</a><p class="price">Then $19.99 a month. Cancel anytime.</p>' if OPEN else '<p class="price">Memberships open soon.</p>'
+    buy = f'<a class="go" href="{html.escape(LINK)}">Join for $19.99 a month</a><p class="price">It renews every month until you cancel. You can cancel anytime.</p>' if OPEN else '<p class="price">Memberships open soon.</p>'
     return note("You need a membership to see this", "You're signed in, but Whop says this account doesn't have an active Worth It? membership. If you just paid, wait a minute and reload. If you have two Whop accounts, sign out and use the other one.",
                 buy + '<form method="post" action="/logout" style="margin-top:14px"><button class="in" style="background:none;border:0;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0">Sign out</button></form>')
 
