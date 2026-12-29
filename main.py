@@ -372,6 +372,73 @@ def alert_page(said=""):
                 '<form method="post" action="/alerts"><button class="go">Send a test to just me</button></form>' if AKEY and EXP else "")
 
 
+# ---------- owner only: does guessing gold from past ups and downs work?
+GOLD = dict(busy=False, note="", rows=None, at=0.0)
+NEED = 0.5175   # how often you have to be right to break even paying 50 cents plus Kalshi's fee
+
+
+def gold_fetch():
+    """Every finished 15-minute gold market Kalshi will still give us, oldest first: [when it ended, 1 for up or 0 for down]."""
+    got, cursor = {}, ""
+    try:
+        for page in range(60):
+            q = dict(series_ticker="KXGOLD15M", status="settled", limit=1000)
+            if cursor: q["cursor"] = cursor
+            d, _ = W.get(f"{W.KALSHI}/markets?" + urllib.parse.urlencode(q))
+            for m in d.get("markets", []):
+                if m.get("result") in ("yes", "no") and m.get("close_time"): got[int(W.when(m["close_time"]).timestamp())] = int(m["result"] == "yes")
+            GOLD["note"] = f"{len(got):,} results so far"
+            cursor = d.get("cursor") or ""
+            if not cursor or not d.get("markets"): break
+            time.sleep(0.4)
+        GOLD.update(rows=sorted(got.items()), at=now(), note="" if got else "Kalshi didn't send back any finished gold markets.")
+    except (OSError, ValueError, KeyError) as e: GOLD.update(note=f"Kalshi stopped answering ({type(e).__name__}{' ' + str(e.code) if hasattr(e, 'code') else ''}).", at=now(), rows=sorted(got.items()) or None)
+    finally: GOLD["busy"] = False
+
+
+def streak(past):
+    n = 1
+    while n < len(past) and past[-n - 1] == past[-1]: n += 1
+    return n
+
+
+RULES = [("Always say up", lambda p: 1), ("Always say down", lambda p: 0), ("Same as last time", lambda p: p[-1]), ("Opposite of last time", lambda p: 1 - p[-1])]
+for _n in (2, 3, 4): RULES += [(f"{_n} in a row, keeps going", lambda p, n=_n: p[-1] if streak(p) >= n else None), (f"{_n} in a row, flips", lambda p, n=_n: 1 - p[-1] if streak(p) >= n else None)]
+RULES += [("Whatever won most of the last 5", lambda p: int(sum(p[-5:]) >= 3) if len(p) >= 5 else None)]
+
+
+def gold_test(rows):
+    """Try each rule on results it hasn't seen yet. A rule only counts if it beats the fee by more than luck can explain, in both halves."""
+    out, half = [], rows[len(rows) // 2][0]
+    for name, rule in RULES:
+        right, tries, past, last = [0, 0], [0, 0], [], None
+        for t, up in rows:
+            if last is None or t - last > 960: past = []   # a gap in trading starts the streak over
+            if past:
+                say = rule(past)
+                if say is not None: h = int(t >= half); tries[h] += 1; right[h] += say == up
+            past = (past + [up])[-12:]; last = t
+        n, k = sum(tries), sum(right)
+        p = k / n if n else 0
+        low = p - 2.8 * (0.25 / n) ** 0.5 if n else 0   # 2.8 because we tried 11 rules, and one will look good by luck
+        good = low > NEED and all(b and a / b > NEED for a, b in zip(right, tries))
+        out.append((name, n, p, 100 * (p - 0.5) - 1.75, good))
+    return out
+
+
+def gold_page():
+    if (GOLD["rows"] is None or now() - GOLD["at"] > 86400) and not GOLD["busy"] and now() - GOLD["at"] > 60:
+        GOLD.update(busy=True, note="Starting"); threading.Thread(target=gold_fetch, daemon=True).start()
+    if GOLD["busy"] or not GOLD["rows"]: return note("Gold test", f"Getting past results from Kalshi. {html.escape(GOLD['note'])}", '<a class="go" href="/gold">Check again</a>')
+    rows = GOLD["rows"]
+    if len(rows) < 200: return note("Gold test", f"Only {len(rows)} past results came back. That's not enough to tell anything. {html.escape(GOLD['note'])}")
+    res = gold_test(rows); day = lambda t: datetime.fromtimestamp(t).strftime("%b %d").replace(" 0", " ")
+    ok = [x for x in res if x[4]]
+    top = f"{len(ok)} of {len(res)} ideas beat the fee so far. Send Claude a screenshot." if ok else f"None of the {len(res)} ideas beat the fee."
+    lines = "".join(f'<li><b>{n}</b>Right {100 * p:.1f}% of {c:,} tries. {"Made" if m > 0 else "Lost"} about {abs(m):.1f}¢ a bet.{" <b>Passed the test</b>" if g else ""}</li>' for n, c, p, m, g in res)
+    return HEAD + f'''<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It?</a></div><h1>Gold test</h1><p><b>{top}</b></p><p>{len(rows):,} past 15-minute results, {day(rows[0][0])} to {day(rows[-1][0])}. {html.escape(GOLD["note"])}</p></div></header><main class="w" style="padding-top:24px"><p>You need to be right about 52% of the time to break even. Gold went up {100 * sum(u for _, u in rows) / len(rows):.1f}% of the time.</p><ul>{lines}</ul><p class="s">Only you can see this page. It assumes every bet costs 50¢ plus Kalshi's fee. Real prices are often higher, so real results would usually be worse. An idea only passes if it wins by more than luck can explain, in both the older and newer results.</p></main>''' + FOOT
+
+
 def record():
     """Our real record for the front page, wins and misses."""
     try: log = [p for p in W.csv.DictReader(open(W.LOG, newline="")) if p["result"] in ("won", "lost")]
@@ -534,6 +601,7 @@ class Page(BaseHTTPRequestHandler):
         if path.startswith("/experiences/"):  # what opens inside Whop when someone taps an alert. No picks on it.
             return self.reply(HEAD + '<main class="w"><h2>Worth It?</h2><p>Your picks are on the Worth It? website.</p><p><a class="go" target="_blank" rel="noopener" href="/app">Open Worth It?</a></p></main></body></html>',
                               frame="frame-ancestors https://whop.com https://*.whop.com")
+        if path == "/gold" and owner(unseal("user", self.cookie("who"))): return self.reply(gold_page())
         if path == "/alerts":
             if owner(unseal("user", self.cookie("who"))): return self.reply(alert_page())
         if path not in ("/app", "/live.json", "/deals.json"): return self.reply(note("Page not found", "That page isn't here."), code=404)
