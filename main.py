@@ -10,6 +10,7 @@ Railway Variables:
   WHOP_API_KEY      an account API key  (Whop, Developer, Account API keys)
   WHOP_PRODUCT_ID   starts with prod_
   WHOP_LINK         your Whop checkout link
+  WHOP_PLAN_ID      starts with plan_ (optional, lets people pay right on this site)
   OPEN              set to yes when people can buy
 Optional: WHOP_CLIENT_SECRET, LIVE_SPORTS (default "NBA,NFL")
 """
@@ -33,6 +34,8 @@ env = lambda k: os.environ.get(k, "").strip()
 WHOP = env("WHOP_API") or "https://api.whop.com"
 APP, WKEY, PRODUCT, SECRET = env("WHOP_APP_ID"), env("WHOP_API_KEY"), env("WHOP_PRODUCT_ID"), env("WHOP_CLIENT_SECRET")
 LINK = env("WHOP_LINK") if env("WHOP_LINK").startswith("https://") else ""
+PLAN = env("WHOP_PLAN_ID") if re.fullmatch(r"plan_[A-Za-z0-9]+", env("WHOP_PLAN_ID")) else ""
+BUY = "/join" if PLAN else html.escape(LINK)
 OPEN = env("OPEN").lower() == "yes" and bool(LINK and APP and WKEY and PRODUCT)
 SPORTS = [s for s in W.SPORTS if s[0] in [x.strip() for x in os.environ.get("LIVE_SPORTS", "NBA,NFL").split(",")]]
 KALSHI_EVERY = 10       # seconds between Kalshi checks, which are free
@@ -390,7 +393,7 @@ FOOT = '<footer><div class="w"><p><b>Information only, not betting advice.</b> 2
 
 def front():
     one, many = record()
-    buy = f'<a class="go" href="{html.escape(LINK)}">Join for $19.99 a month</a><p class="price">It renews every month until you cancel. You can cancel anytime.</p>' if OPEN else '<p class="price">Opening soon.</p>'
+    buy = f'<a class="go" href="{BUY}">Join for $19.99 a month</a><p class="price">It renews every month until you cancel. You can cancel anytime.</p>' if OPEN else '<p class="price">Opening soon.</p>'
     return HEAD + f"""<header><div class="w"><div class="top"><span class="logo">Worth It?</span><a class="in" href="/login">Sign in</a></div>
 <h1>Is that bet a good deal?</h1><p>We compare Kalshi's sports prices with what the sportsbooks think, then tell you if the price is worth it.</p>{buy}</div></header>
 <main class="w"><h2>What you see</h2><div class="ex"><span><b>Underdogs to win</b>You pay 31¢. We think it's worth 35¢.</span><span class="chip">Worth it</span></div><p class="s" style="margin-top:8px">Example only, not a real game.</p>
@@ -403,9 +406,25 @@ def note(title, text, button=""):
 
 
 def locked():
-    buy = f'<a class="go" href="{html.escape(LINK)}">Join for $19.99 a month</a><p class="price">It renews every month until you cancel. You can cancel anytime.</p>' if OPEN else '<p class="price">Memberships open soon.</p>'
+    buy = f'<a class="go" href="{BUY}">Join for $19.99 a month</a><p class="price">It renews every month until you cancel. You can cancel anytime.</p>' if OPEN else '<p class="price">Memberships open soon.</p>'
     return note("You need a membership to see this", "You're signed in, but Whop says this account doesn't have an active Worth It? membership. If you just paid, wait a minute and reload. If you have two Whop accounts, sign out and use the other one.",
                 buy + '<form method="post" action="/logout" style="margin-top:14px"><button class="in" style="background:none;border:0;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0">Sign out</button></form>')
+
+
+def join():
+    """The payment form, drawn by Whop inside our page. Card details go straight to Whop and never touch this server."""
+    make = json.dumps(dict(plan=PLAN, returnUrl=BASE + "/welcome"))
+    return HEAD + f'''<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It?</a><a class="in" href="/login">Sign in</a></div>
+<h1>Join for $19.99 a month</h1><p>It renews every month until you cancel. You can cancel anytime. 21+ only.</p></div></header>
+<main class="w" style="padding-top:26px"><div id="checkout" style="min-height:120px"></div><p id="slow" style="margin-top:18px">Form not loading? <a href="{html.escape(LINK)}">Pay on Whop instead</a>.</p></main>
+<script src="https://cdn.whop.com/elements/amber/elements.js" data-whop-elements></script>
+<script>try{{window.WhopElements().checkout.create({make}).create("checkout").mount("#checkout")}}catch(e){{document.getElementById("checkout").style.minHeight="0"}}</script>''' + FOOT
+
+
+def welcome(q):
+    if q.get("status") in ("failed", "canceled"):
+        return note("That payment didn't go through", "Whop says it wasn't finished.", f'<a class="go" href="{BUY}">Try again</a>')
+    return note("One last step", "Sign in with Whop using the same email you paid with, and you'll see everything.", '<a class="go" href="/login">Sign in with Whop</a>')
 
 
 class Page(BaseHTTPRequestHandler):
@@ -435,6 +454,10 @@ class Page(BaseHTTPRequestHandler):
         if path == "/health": return self.health()
         if path == "/login": return self.login()
         if path == "/callback": return self.callback(dict(urllib.parse.parse_qsl(query)))
+        if path == "/welcome": return self.reply(welcome(dict(urllib.parse.parse_qsl(query))))
+        if path == "/join":  # before opening, only the owner or a member can look at it
+            if PLAN and LINK and (OPEN or paid(unseal("user", self.cookie("who")))): return self.reply(join())
+            return self.go(LINK) if OPEN else self.reply(note("Opening soon", "Memberships aren't on sale yet."), code=503)
         if path not in ("/app", "/live.json", "/deals.json"): return self.reply(note("Page not found", "That page isn't here."), code=404)
         user = unseal("user", self.cookie("who"))
         ok = paid(user)
@@ -482,7 +505,7 @@ class Page(BaseHTTPRequestHandler):
     def health(self):
         self.reply(json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"], private_storage=bool(DISK), scores_saved=state.get("scores", 0),
             games_today=len(games), live=sum(map(is_live, games.values())), prices_checked_minutes_ago=round((now() - W.REPORT.stat().st_mtime) / 60) if W.REPORT.exists() else None, price_trouble=state.get("trouble", ""),
-            whop=dict(app=APP.startswith("app_"), key=bool(WKEY), product=PRODUCT.startswith("prod_"), link=bool(LINK)), open=OPEN)), "application/json")
+            whop=dict(app=APP.startswith("app_"), key=bool(WKEY), product=PRODUCT.startswith("prod_"), link=bool(LINK), plan=bool(PLAN)), open=OPEN)), "application/json")
 
     def log_message(self, *a): pass
 
