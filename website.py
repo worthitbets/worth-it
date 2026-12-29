@@ -652,18 +652,21 @@ h1,h2,.big{font-weight:900;font-stretch:115%;line-height:1.05;letter-spacing:-.0
 button,select,input{font:inherit;color:inherit}button{cursor:pointer;min-height:46px;border-radius:10px;border:2px solid var(--ink);background:#fff;padding:0 14px;font-weight:700}
 :focus-visible{outline:3px solid #0a5cff;outline-offset:2px}.s{font-size:15px;color:var(--soft)}[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-header{background:var(--y);padding-block:16px 0}
+header{background:var(--y);position:sticky;top:0;z-index:4}header .w{display:flex;justify-content:space-between;align-items:center;min-height:66px}
+#mb{border:0;background:none;width:52px;height:52px;padding:0;margin-right:-10px;display:grid;place-items:center}#mb svg{display:block}
+#menu{position:absolute;inset:100% 0 auto;background:var(--paper);border-bottom:2px solid var(--ink);box-shadow:0 14px 30px rgba(23,18,10,.18);max-height:calc(100dvh - 66px);overflow:auto}#menu .w{display:block;padding-block:6px 14px}
+#menu a{display:flex;align-items:center;gap:12px;min-height:54px;border-top:2px dashed var(--line);font-size:20px;font-weight:800;color:var(--ink);text-decoration:none}#menu a:first-child{border-top:0}#menu [aria-current]::before{content:"";width:8px;height:26px;border-radius:4px;background:var(--red)}
+.jump{display:grid;grid-template-columns:1fr 1fr;gap:10px}.jump button{min-height:56px;background:var(--y)}.g,#live{scroll-margin-top:86px}
+.upd{margin:8px 0 22px}main section>h2:first-child{margin-top:0}
 .logo{display:inline-block;font-weight:900;font-stretch:115%;font-size:22px;background:var(--red);color:#fff;padding:4px 12px;border-radius:8px;transform:rotate(-2deg)}
 h1{font-size:clamp(36px,9vw,60px);margin:18px 0 8px}
-.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:20px}
-.tabs button{border-bottom:0;border-radius:12px 12px 0 0;min-height:54px;padding:0 4px;background:#ffeb80}.tabs [aria-selected=true]{background:var(--paper)}
 main{padding-block:26px 48px}
 .go2{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:var(--ink)}.t .go2{margin:0 14px 8px}
 .how{background:#fff;border:2px solid var(--ink);border-radius:16px;padding:18px;margin-bottom:20px}.how ol{margin:12px 0 14px;padding:0;list-style:none;counter-reset:n;display:grid;gap:10px}.how li{counter-increment:n;display:flex;gap:12px;align-items:center}.how li::before{content:counter(n);flex:none;width:34px;height:34px;border-radius:50%;background:var(--y);font-weight:900;display:grid;place-items:center}.how h2{font-size:26px}
 .sports{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.sports [aria-pressed=true]{background:var(--y)}
 .plan{background:#fff;border:2px solid var(--line);border-radius:16px;padding:18px;margin:16px 0}.plan.pp{border-color:var(--ink)}.plan h3{font-size:24px;font-weight:900}.plan li{padding:10px 0;border-top:2px dashed var(--line)}.plan li:first-child{border-top:0}.plan li b{display:block}
 .nextl{background:#fff;border:2px solid var(--line);border-radius:14px;padding:14px 16px}
-#fresh{position:sticky;top:0;z-index:3;background:var(--red);color:#fff}#fresh.calm{background:var(--ink)}#fresh .w{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:10px;line-height:1.3}#fresh button{flex:none;border:0;background:#fff;color:var(--ink)}
+#fresh{position:sticky;top:66px;z-index:3;background:var(--red);color:#fff}#fresh.calm{background:var(--ink)}#fresh .w{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:10px;line-height:1.3}#fresh button{flex:none;border:0;background:#fff;color:var(--ink)}
 .new{display:inline-block;background:var(--y);border-radius:6px;padding:0 8px;font-size:14px;font-weight:800;margin-left:8px;vertical-align:2px}
 .key{display:grid;gap:8px;background:#fff;border:2px solid var(--line);border-radius:14px;padding:16px;margin-bottom:20px}.key li{display:flex;gap:10px;align-items:center}
 .chip{flex:none;border-radius:8px;padding:4px 10px;font-weight:800;font-size:15px;white-space:nowrap}.key .chip{width:122px;text-align:center}
@@ -709,26 +712,25 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 .sim .big{font-size:30px}.run{width:100%;margin-top:14px;background:var(--red);border-color:var(--red);color:#fff;min-height:54px;font-size:19px}
 .note{background:var(--y);border-radius:10px;padding:10px 14px;margin-top:12px}.worst{color:var(--red);font-weight:700}
 </style></head><body>
+<header><div class="w"><span class="logo">Worth It?</span><button id="mb" aria-expanded="false" aria-controls="menu" aria-label="Menu"><svg width="30" height="22" viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path id="mi" d="M2 2h26M2 11h26M2 20h26"/></svg></button></div><nav id="menu" aria-label="Menu" hidden><div class="w"><a href="#deals">Good deals</a><a href="#dogs">Underdogs</a><a href="#games">All games</a><a href="#parlays">Parlays</a><a href="#results">Results</a><a href="#help">How it works</a><a href="#pro">Account</a></div></nav></header>
 <div id="fresh" role="status" hidden><div class="w"><b id="freshm"></b><button id="freshb">See it</button></div></div>
-<header><div class="w"><span class="logo">Worth It?</span><h1>Is that bet a good deal?</h1><p>Tap a game. We'll tell you if the price is worth it. <b>Checked @@TIME@@.</b></p>
-<div class="tabs" role="tablist"><button role="tab" id="tab-games" data-v="games">Games</button><button role="tab" id="tab-parlays" data-v="parlays">Parlays</button><button role="tab" id="tab-results" data-v="results">Results</button><button role="tab" id="tab-pro" data-v="pro">Account</button></div></div></header>
-<main class="w">
-<section id="t-games" role="tabpanel" aria-labelledby="tab-games">
-<div class="how" id="how" hidden><h2>How it works</h2><ol><li>Pick a game.</li><li>See if the price is good.</li><li>Check the price on Kalshi before you do anything.</li></ol><button id="howb">Got it</button></div>
-<ul class="key"><li><span class="chip good">Worth it</span>Costs less than it should.</li><li><span class="chip fair">Close call</span>Fair price, but no deal.</li><li><span class="chip bad">Not worth it</span>Costs too much. Skip it.</li></ul>
+<main class="w"><h1 class="vh">Worth It?</h1>
+<section id="t-deals"><div class="how" id="how" hidden><h2>How it works</h2><ol><li>Pick a game.</li><li>See if the price is good.</li><li>Check the price on Kalshi before you do anything.</li></ol><button id="howb">Got it</button></div>
 <div id="live" hidden></div><h2 id="nearh">Closest to a good deal</h2><div class="near" id="near"></div>
-<h2>Underdog spots</h2><p id="dogt"></p><div class="dgs" id="dgs" role="group" aria-label="Kind of spot"></div><div class="near" id="dogs"></div>
-<h2>Pick a game</h2>
+<div class="jump"><button data-v="dogs">See underdogs</button><button data-v="games">See all games</button></div><p class="s upd" style="margin-top:14px">Checked @@TIME@@.</p></section>
+<section id="t-dogs"><h2>Underdogs</h2><p id="dogt"></p><div class="dgs" id="dgs" role="group" aria-label="Kind of spot"></div><div class="near" id="dogs"></div>
+</section>
+<section id="t-games"><h2>All games</h2><p>Tap one to see if the price is good.</p>
 <div class="sports" id="sport" role="group" aria-label="Sport"></div><div class="f"><label>Show me<select id="show"><option value="all">Big games first</option><option value="soon">Starting soonest</option><option value="best">Best prices first</option><option value="good">Only Worth it</option></select></label><label>Your bet<select id="bet"></select></label></div>
 <input type="search" id="q" placeholder="Or type a team" aria-label="Type a team"><div id="list"></div></section>
-<section id="t-parlays" role="tabpanel" aria-labelledby="tab-parlays"><h2>Parlays</h2><p>A parlay is a few bets in one. <b>All of them have to win.</b></p>
+<section id="t-parlays"><h2>Parlays</h2><p>A parlay is a few bets in one. <b>All of them have to win.</b></p>
 <div class="sty" id="sty"></div><div id="par"></div></section>
-<section id="t-pro" role="tabpanel" aria-labelledby="tab-pro"><h2>Your account</h2><p>You're signed in with Whop.</p>
+<section id="t-pro"><h2>Your account</h2><p>You're signed in with Whop.</p>
 <div class="plan"><h3>Your membership</h3><p style="margin:8px 0 12px">$19.99 a month. To cancel or change your card, go to your memberships on Whop.</p><a class="go" href="https://whop.com/" target="_blank" rel="noopener">Open Whop</a></div>
 <form method="post" action="/logout"><button>Sign out</button></form><p class="s" style="margin-top:14px">Good prices still lose a lot. Only bet money you can lose.</p></section>
-<section id="t-results" role="tabpanel" aria-labelledby="tab-results"><h2>Parlays that hit</h2>@@HITS@@<p class="s">We lock in one parlay of each kind every day, usually 3 picks, and count every one, win or lose. Payouts are estimates.</p>
+<section id="t-results"><h2>Parlays that hit</h2>@@HITS@@<p class="s">We lock in one parlay of each kind every day, usually 3 picks, and count every one, win or lose. Payouts are estimates.</p>
 <h2 class="sp">Single bets we called Worth it</h2><div class="st">@@STATS@@</div><p class="s">Still testing. A short winning streak proves nothing.</p><ul id="log">@@HIST@@</ul></section>
-@@SIGNUP@@<section class="faq"><h2>Questions</h2>
+@@SIGNUP@@<section id="t-help"><h2>How it works</h2><p style="margin:8px 0 16px">We check the price of each bet and tell you one of these:</p><ul class="key"><li><span class="chip good">Worth it</span>Costs less than it should.</li><li><span class="chip fair">Close call</span>Fair price, but no deal.</li><li><span class="chip bad">Not worth it</span>Costs too much. Skip it.</li></ul><h2 class="sp">Questions</h2>
 <details><summary>What does 74¢ mean?</summary><p>On Kalshi, you pay 74¢ and get $1 if that team wins. If they lose, you get nothing. A higher price means they're more likely to win.</p></details>
 <details><summary>How do you know if it's a good deal?</summary><p>We look at what the sportsbooks think, take out their cut, and compare that with Kalshi's price plus its fee. If Kalshi is cheaper, it's Worth it.</p></details>
 <details><summary>Does Worth it mean the team will win?</summary><p>No. It only means the price is good. Good prices still lose a lot.</p></details>
@@ -766,7 +768,7 @@ const usd=n=>"$"+(n>=100?Math.round(n).toLocaleString("en-US"):n.toFixed(2)),pay
 const target=f=>{for(let p=Math.floor(f);p>0;p--)if(edge(p,f)>=1)return p;return 0};
 const top=g=>Math.max(...g.teams.map(([,p,f])=>{const e=edge(p,f);return e>=6?-99:e}));
 const link=k=>{const e=k.split("#")[0].split("-").slice(0,-1).join("-").toLowerCase();return`<a class="go2" href="https://kalshi.com/markets/${encodeURIComponent(e.split("-")[0])}/${encodeURIComponent(e)}" target="_blank" rel="noopener">See it on Kalshi</a>`};
-const pay=p=>Math.round(p+fee(p)),say=(p,f)=>`You pay about <b>${pay(p)}¢</b> with Kalshi's fee. We think it's worth <b>${Math.round(f)}¢</b>.`;
+const pay=p=>Math.round(p+fee(p)),say=(p,f)=>`Costs <b>${pay(p)}¢</b> with the fee. Should cost about <b>${Math.round(f)}¢</b>.`;
 // what has to happen for a spread or total to win
 const needs=n=>{const m=n.match(/^(Over|Under) ([\d.]+)$/),x=n.match(/ ([+-])([\d.]+)$/);if(m)return m[1]=="Over"?`Wins if both teams' points add up to ${Math.ceil(+m[2])} or more.`:`Wins if both teams' points add up to ${Math.floor(+m[2])} or less.`;
  if(!x)return"";const v=+x[2];return x[1]=="-"?`They have to win by ${Math.ceil(v)} or more.`:v<1?"They just can't lose.":`They can win, or lose by ${Math.floor(v)} or less.`};
@@ -882,11 +884,15 @@ async function share(b){const L=legsNow(),{f,win}=stats(L),url=location.origin+"
  try{if(navigator.share)await navigator.share({text,url});else{await navigator.clipboard.writeText(text+" "+url);b.textContent="Copied. Paste it in a text"}}catch(e){if(e.name!="AbortError")b.textContent="Couldn't share. Try a screenshot"}}
 const bets=()=>[...new Set([5,10,20,50,100,S.bet])].sort((a,b)=>a-b).map(b=>`<option value="${b}"${b==S.bet?" selected":""}>$${b}</option>`).join("");
 function setBet(v){S.bet=+v;try{localStorage.setItem("bet",v)}catch{}$("bet").innerHTML=bets();near();dogs();list();par();bar()}
-function tab(){const v=["parlays","results","pro"].find(x=>"#"+x==location.hash)||"games";for(const x of["games","parlays","results","pro"]){$("t-"+x).hidden=x!=v;$("tab-"+x).setAttribute("aria-selected",x==v)}bar()}
-const go=v=>{history.replaceState(null,"","#"+v);tab();scrollTo(0,0)};
+const VIEWS={deals:"Good deals",dogs:"Underdogs",games:"All games",parlays:"Parlays",results:"Results",help:"How it works",pro:"Account"};
+function menu(on){$("menu").hidden=!on;$("mb").setAttribute("aria-expanded",on);$("mi").setAttribute("d",on?"M5 1l20 20M25 1L5 21":"M2 2h26M2 11h26M2 20h26")}
+function tab(){const h=location.hash.slice(1),v=VIEWS[h]?h:"deals";for(const x in VIEWS){$("t-"+x).hidden=x!=v;const a=document.querySelector(`#menu [href="#${x}"]`);if(x==v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")}menu(false);bar()}
+const go=v=>{history.pushState(null,"","#"+v);tab();scrollTo(0,0)};
 const order=["NFL","NBA","College football","College basketball"],sports=()=>$("sport").innerHTML=["All",...order.filter(x=>G.some(g=>g.sport==x)),...new Set(G.map(g=>g.sport).filter(x=>!order.includes(x)))].map((x,i)=>`<button id="sp${i}" data-s="${esc(x)}" aria-pressed="${x==S.sport}">${x=="All"?"All sports":esc(x)}</button>`).join("");sports();
 $("sport").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport=b.dataset.s;S.open=-1;S.more=false;sports();$(b.id).focus();list()};$("show").onchange=e=>{S.show=e.target.value;S.open=-1;S.more=false;list()};$("bet").onchange=e=>setBet(e.target.value);$("q").oninput=e=>{S.q=e.target.value;list()};
-document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b){history.replaceState(null,"","#"+b.dataset.v);tab()}};
+$("mb").onclick=()=>menu($("menu").hidden);$("menu").onclick=e=>{const a=e.target.closest("a");if(a){e.preventDefault();go(a.hash.slice(1));$("mb").focus({preventScroll:true})}};
+document.addEventListener("keydown",e=>{if(e.key=="Escape"&&!$("menu").hidden){menu(false);$("mb").focus()}});document.addEventListener("click",e=>{if(!$("menu").hidden&&!e.target.closest("header"))menu(false)});
+document.querySelector(".jump").onclick=e=>{const b=e.target.closest("button");if(b)go(b.dataset.v)};
 $("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,j,d,a}=b.dataset;
  if(b.dataset.l){S.more=true;list();return}
  if(b.dataset.k){S.grp=b.dataset.k;list();$("k"+b.dataset.g+b.dataset.k).focus({preventScroll:true});return}
@@ -896,7 +902,7 @@ $("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,
  const k=i+"-"+j,p=S.px[k]??G[i].teams[j][1];if(d=="0")delete S.px[k];else S.px[k]=Math.max(1,Math.min(99,(+d>0?Math.floor(p):Math.ceil(p))+ +d));list();$(b.id||"d"+k).focus({preventScroll:true})};
 $("sty").onclick=e=>{const b=e.target.closest("button");if(b){S.st=b.dataset.y;S.msg="";par();bar();$(b.id).focus()}};
 $("dgs").onclick=e=>{const b=e.target.closest("button");if(b){dk=b.dataset.k;dogs();$("dg-"+dk).focus({preventScroll:true})}};
-$("dogs").onclick=$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";sports();S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;if(b.dataset.j)S.grp=b.dataset.j;S.more=true;list();$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
+$("dogs").onclick=$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";sports();S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;if(b.dataset.j)S.grp=b.dataset.j;S.more=true;list();go("games");$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
 $("barb").onclick=()=>{S.st="Mine";S.msg="";par();go("parlays")};
 $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=b.dataset;
  if(r!=null){S.undo=cart.slice();S.msg=`Took out ${esc(cart[r].n)}.`;cart.splice(+r,1);if(!cart.length)S.msg="";return changed()}
@@ -912,7 +918,7 @@ $("howb").onclick=()=>{$("how").hidden=true;try{localStorage.setItem("how","1")}
 const BUILT=@@BUILT@@,HAVE=new Set(ALL.flatMap(g=>deals(g).map(d=>d[4]))),TOLD=new Set();let freshGo=null;
 function tell(msg,btn,go,calm){$("freshm").textContent=msg;$("freshb").textContent=btn;freshGo=go;$("fresh").className=calm?"calm":"";$("fresh").hidden=false;document.title=calm?"Worth It?":"(1) Worth It?"}
 $("freshb").onclick=()=>{$("fresh").hidden=true;document.title="Worth It?";freshGo?.()};
-const reload=t=>()=>{location.replace(location.pathname+"?u="+t+"#games")};
+const reload=t=>()=>{location.replace(location.pathname+"?u="+t+"#deals")};
 async function news(){if(document.hidden)return;try{const x=await fetch("deals.json?"+Date.now(),{cache:"no-store"});if(!x.ok)return;const d=await x.json();if(!(d.t>BUILT))return;
  const n=d.deals.filter(a=>!HAVE.has(a.id));
  if(n.length)tell(`New Worth it bet: ${n[0].n}, ${n[0].g}${n.length>1?` and ${n.length-1} more`:""}`,"See it",reload(d.t));else if($("fresh").hidden)tell("New prices are in.","Update",reload(d.t),true)}catch{}}
@@ -935,9 +941,9 @@ function drawLive(){const box=$("live");if(!LV||!Array.isArray(LV.games)||!LV.ga
   const n=LIVE_AT&&ALL.filter(g=>(g.sport=="NFL"||g.sport=="NBA")&&g.t>Date.now()&&g.t<Date.now()+864e5).sort((a,b)=>a.t-b.t)[0];box.hidden=!n;
   if(n)box.innerHTML=`<p class="nextl"><b>Next live game:</b> ${esc(n.teams[0][0])} vs ${esc(n.teams[0][3])}, ${esc(n.when)}</p>`;return}
  const old=Date.now()-LV.t>18e4;box.hidden=false;
- box.innerHTML=`<h2><span class="dot"></span>Live now</h2><p class="s">${old?"Live prices are paused right now. Don't trust these.":`Checked ${ago(LV.t)}. Live prices move fast, so look at Kalshi before you do anything.`}</p>`+LV.games.map(g=>`<div class="lv"><div class="hd"><span>${esc(g.sport)}</span><span>${g.odds?`Sportsbooks: ${ago(+g.odds)}`:"Waiting on sportsbooks"}</span></div>${g.teams.map(t=>{const k=old?"none":LN[t.k]?t.k:"none";return`<div class="tm"><span><b>${esc(t.n)}</b><span class="s">${t.p==null?"No Kalshi price":`${c(+t.p)}¢ now${t.w==null?"":`, worth ${Math.round(+t.w)}¢`}`}</span></span><span class="sc">${t.s==null?"":esc(t.s)}</span><span class="chip ${k=="none"?"fair":k}">${LN[k]}</span></div>`}).join("")}${g.news&&!old?`<p class="news">${esc(g.news)}</p>`:""}</div>`).join("")}
+ box.innerHTML=`<h2><span class="dot"></span>Live now</h2><p class="s">${old?"Live prices are paused right now. Don't trust these.":`Checked ${ago(LV.t)}. Live prices move fast, so look at Kalshi before you do anything.`}</p>`+LV.games.map(g=>`<div class="lv"><div class="hd"><span>${esc(g.sport)}</span><span>${g.odds?`Sportsbooks: ${ago(+g.odds)}`:"Waiting on sportsbooks"}</span></div>${g.teams.map(t=>{const k=old?"none":LN[t.k]?t.k:"none";return`<div class="tm"><span><b>${esc(t.n)}</b><span class="s">${t.p==null?"No Kalshi price":`${c(+t.p)}¢ now${t.w==null?"":`, should be about ${Math.round(+t.w)}¢`}`}</span></span><span class="sc">${t.s==null?"":esc(t.s)}</span><span class="chip ${k=="none"?"fair":k}">${LN[k]}</span></div>`}).join("")}${g.news&&!old?`<p class="news">${esc(g.news)}</p>`:""}</div>`).join("")}
 async function pull(){if(!LIVE_AT||document.hidden)return;try{const r=await fetch(LIVE_AT+"/live.json",{cache:"no-store"});if(r.ok)LV=await r.json()}catch{}drawLive();
- if(LV&&Date.now()-LV.t<18e4)for(const g of LV.games||[])for(const t of g.teams){const k=g.id+t.n;if(t.k!="good"){TOLD.delete(k);continue}if(!TOLD.has(k)){TOLD.add(k);tell(`Live: ${t.n} just became Worth it at ${c(+t.p)}¢`,"See it",()=>{go("games");$("live").scrollIntoView({block:"start"})})}}}
+ if(LV&&Date.now()-LV.t<18e4)for(const g of LV.games||[])for(const t of g.teams){const k=g.id+t.n;if(t.k!="good"){TOLD.delete(k);continue}if(!TOLD.has(k)){TOLD.add(k);tell(`Live: ${t.n} just became Worth it at ${c(+t.p)}¢`,"See it",()=>{go("deals");$("live").scrollIntoView({block:"start"})})}}}
 if(LIVE_AT){drawLive();pull();setInterval(pull,15e3);document.addEventListener("visibilitychange",pull)}
 }</script></body></html>'''
 

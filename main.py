@@ -307,14 +307,18 @@ def hourly():
     W.live_url = lambda: BASE
     W.signup_html = lambda: ""
     W.LOCAL_CALLS = lambda: [dict(c) for c in list(calls)]
+    mark, code = W.HOME.parent / "page_version", hashlib.sha256(Path(W.__file__).read_bytes()).hexdigest()
+    try: fresh = mark.read_text() == code   # a new website.py redraws the members' page right away
+    except OSError: fresh = False
     wait = 0
     while True:
         time.sleep(wait)
         wait = 60
         age = now() - W.REPORT.stat().st_mtime if W.REPORT.exists() else 1e9
-        if age < 3600 or (1 <= datetime.now().hour < 8 and W.REPORT.exists()): continue
+        if fresh and (age < 3600 or 1 <= datetime.now().hour < 8 and W.REPORT.exists()): continue
         try:
             W.NOW = datetime.now(timezone.utc); W.main(); state["checked"] = now(); state["trouble"] = ""; alert_new()
+            if not fresh: mark.write_text(code); fresh = True
         except SystemExit as e: state["trouble"] = " ".join(str(e).split())[:200]; wait = 600; print("Price check stopped:", state["trouble"])
         except Exception as e: state["trouble"] = type(e).__name__; wait = 600; print("Price check problem:", type(e).__name__)
 
@@ -439,7 +443,7 @@ CSS = """*{box-sizing:border-box}body{margin:0;background:#fffdf5;color:#17120a;
 header{background:#ffd91a;padding:28px 0 34px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px}.logo{font-weight:900;font-size:22px;background:#d9001b;color:#fff;padding:4px 12px;border-radius:8px;transform:rotate(-2deg)}
 h1{font-size:clamp(38px,9vw,64px);line-height:1.02;font-weight:900;margin:26px 0 12px;text-wrap:balance}h2{font-size:30px;font-weight:900;line-height:1.1;margin:44px 0 14px}p{margin:0 0 12px;max-width:60ch}a{color:inherit}
 .go{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 26px;background:#17120a;color:#fff;font:inherit;font-weight:800;border:0;border-radius:12px;text-decoration:none;cursor:pointer}.in{font-weight:700;min-height:44px;display:inline-flex;align-items:center}
-.price{font-weight:700;margin:14px 0 0}.ex{background:#fff;border:2px solid #17120a;border-radius:16px;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;gap:14px}.ex+.ex{margin-top:12px}.ex b{font-size:20px;display:block}.ex i{font-style:normal;font-size:14px;font-weight:700;color:#5a5140}.up{display:block}.ex .dots i,.ex .bar i{font-size:0}.ex p{margin:2px 0 0}.tag{font-size:14px;font-weight:700;color:#5a5140}.bar{display:grid;grid-template-columns:1fr auto;margin-top:12px;align-items:baseline}.bar b{font-size:24px}.bar i{grid-column:1/-1;height:12px;border-radius:6px;margin-top:4px}.k{background:#17120a}.v{background:#e0b400}.end{display:flex;align-items:center;gap:12px;margin-top:16px;font-weight:700}.no{background:#17120a!important}.dots{display:grid;grid-template-columns:repeat(20,1fr);gap:4px;margin-top:12px}.dots i{aspect-ratio:1;border-radius:50%;background:#d8cfb4}.dots .h{background:#d9001b}.chip{background:#d9001b;color:#fff;font-weight:800;border-radius:8px;padding:5px 11px;white-space:nowrap;font-size:15px}
+.price{font-weight:700;margin:14px 0 0}.ex{background:#fff;border:2px solid #17120a;border-radius:16px;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;gap:14px}.ex+.ex{margin-top:12px}.ex b{font-size:20px;display:block}.ex i{font-style:normal;font-size:14px;font-weight:700;color:#5a5140}.m summary{list-style:none;cursor:pointer;width:52px;height:52px;display:grid;place-items:center;margin-right:-10px}.m summary::-webkit-details-marker{display:none}.top{position:relative}.tr{display:flex;align-items:center;gap:14px}.m nav{position:absolute;right:0;top:58px;z-index:3;width:min(300px,100%);background:#fffdf5;border:2px solid #17120a;border-radius:16px;padding:4px 18px;box-shadow:0 14px 30px rgba(23,18,10,.2)}.m nav a{display:flex;align-items:center;min-height:52px;font-size:19px;font-weight:800;text-decoration:none;border-top:2px dashed #d8cfb4}.m nav a:first-child{border-top:0}h2{scroll-margin-top:16px}.up{display:block}.ex .dots i{font-size:0}.ex p{margin:2px 0 0}.tag{font-size:14px;font-weight:700;color:#5a5140}.pr{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-top:2px dashed #d8cfb4;padding:10px 0;margin-top:0}.ex .s+.pr{margin-top:10px}.pr b{font-size:24px}.now{font-weight:800}.ex .now b{font-size:34px;font-weight:900}.end{display:flex;align-items:center;gap:12px;margin-top:16px;font-weight:700}.no{background:#17120a!important}.dots{display:grid;grid-template-columns:repeat(20,1fr);gap:4px;margin-top:12px}.dots i{aspect-ratio:1;border-radius:50%;background:#d8cfb4}.dots .h{background:#d9001b}.chip{background:#d9001b;color:#fff;font-weight:800;border-radius:8px;padding:5px 11px;white-space:nowrap;font-size:15px}
 ul{list-style:none;margin:0;padding:0}li{border-top:2px dashed #d8cfb4;padding:12px 0}li:first-child{border-top:0}li b{display:block}.s{font-size:15px;color:#5a5140}.r{display:flex;flex-wrap:wrap;gap:14px 44px}.r b{display:block;font-size:26px;font-weight:900}
 footer{border-top:2px solid #17120a;margin-top:48px;padding:22px 0 40px;font-size:15px}:focus-visible{outline:3px solid #0a4fd6;outline-offset:2px}"""
 HITS = {3, 9, 14, 22, 27, 31, 38, 45, 49, 56, 60, 67, 73, 78, 84, 91, 96}
@@ -452,19 +456,22 @@ def front():
     one, many = record()
     ping = "<li><b>Phone alerts</b>Your phone tells you when there's a new good deal. You need the free Whop app.</li>" if ALERTS else ""
     buy = f'<a class="go" href="{BUY}">Join for $19.99 a month</a><p class="price">Plus sales tax in some states. It renews every month until you cancel. You can cancel anytime.</p>' if OPEN else '<p class="price">Opening soon.</p>'
+    menu = '''<details class="m"><summary aria-label="Menu"><svg width="30" height="22" viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M2 2h26M2 11h26M2 20h26"/></svg></summary>
+<nav><a href="#how">How it works</a><a href="#parlay">Parlays</a><a href="#get">What you get</a><a href="#record">Our record</a>''' + (f'<a href="{BUY}">Join</a>' if OPEN else "") + '''</nav></details>
+<script>{const m=document.querySelector(".m");addEventListener("click",e=>{if(!e.target.closest("summary"))m.open=false});addEventListener("keydown",e=>{if(e.key=="Escape")m.open=false})}</script>'''
     def price(kind, bet, asks, worth, word, chip, line):
-        bar = lambda name, n, c: f'<div class="bar"><span>{name}</span><b>${n}</b><i class="{c}" style="width:{n}%"></i></div>'
-        return f'''<div class="ex up"><span class="tag">{kind}</span><b>{bet}</b><p class="s">Pays $100 if it wins.</p>{bar("Kalshi charges", asks, "k")}{bar("We think it's worth", worth, "v")}<div class="end"><span class="chip{chip}">{word}</span><span>{line}</span></div></div>'''
-    return HEAD + f"""<header><div class="w"><div class="top"><span class="logo">Worth It?</span><a class="in" href="/login">Sign in</a></div>
+        row = lambda name, n, c: f'<div class="pr {c}"><span>{name}</span><b>${n}</b></div>'
+        return f'''<div class="ex up"><b>{bet}</b><p class="s">Pays $100 if it happens.</p>{row("Should cost about", worth, "")}{row("Kalshi's price", asks, "now")}<div class="end"><span class="chip{chip}">{word}</span><span>{line}</span></div></div>'''
+    return HEAD + f"""<header><div class="w"><div class="top"><span class="logo">Worth It?</span><span class="tr"><a class="in" href="/login">Sign in</a>{menu}</span></div>
 <h1>Is that bet a good deal?</h1><p>Betting on sports on Kalshi? We check the price and tell you if it's a good deal or if you're paying too much.</p>{buy}</div></header>
-<main class="w"><h2>How it works</h2><p>A bet is like anything else you buy. It can be a good price or a bad one.</p>
-{price("Good deal", "The underdogs win", 31, 35, "Worth it", "", "It costs $4 less than it should.")}
-{price("Bad deal", "The favorites win", 74, 69, "Not worth it", " no", "It costs $5 too much. Skip it.")}
-<p class="s" style="margin-top:10px">Made-up examples. We get our number from the odds at several big sportsbooks. A good deal can still lose.</p>
-<h2>Try a parlay before you bet it</h2><div class="ex up"><b>3 bets in one</b><p>We run it 100 times so you can see how often it really hits. This one hit <strong>17</strong> and missed <strong>83</strong>.</p><div class="dots" role="img" aria-label="17 hits and 83 misses">{DOTS}</div></div><p class="s" style="margin-top:10px">Made-up example. Red is a hit.</p>
-<h2>What you get</h2><ul><li><b>The good deals, in one list</b>NFL, NBA, and college football and basketball. Checked about every hour.</li><li><b>Underdogs worth a look</b>And the favorites that cost too much.</li><li><b>Live games</b>NBA and NFL prices that update while they play.</li><li><b>The parlay builder</b>Build your own and see the real odds.</li>{ping}</ul>
+<main class="w"><h2 id="how">How it works</h2><p>We figure out what a bet should cost. If Kalshi sells it for less, it's a good deal.</p>
+{price("Good deal", "The underdogs win", 31, 35, "Worth it", "", "You're paying $4 less than you should.")}
+{price("Bad deal", "The favorites win", 74, 69, "Not worth it", " no", "You'd pay $5 too much. Skip it.")}
+<p class="s" style="margin-top:10px">Made-up examples. We figure out what it should cost from the odds at several big sportsbooks. A good deal can still lose.</p>
+<h2 id="parlay">Try a parlay before you bet it</h2><div class="ex up"><b>3 bets in one</b><p>We run it 100 times so you can see how often it really hits. This one hit <strong>17</strong> and missed <strong>83</strong>.</p><div class="dots" role="img" aria-label="17 hits and 83 misses">{DOTS}</div></div><p class="s" style="margin-top:10px">Made-up example. Red is a hit.</p>
+<h2 id="get">What you get</h2><ul><li><b>The good deals, in one list</b>NFL, NBA, and college football and basketball. Checked about every hour.</li><li><b>Underdogs worth a look</b>And the favorites that cost too much.</li><li><b>Live games</b>NBA and NFL prices that update while they play.</li><li><b>The parlay builder</b>Build your own and see the real odds.</li>{ping}</ul>
 <p style="margin-top:16px"><b>Some days there are no good deals.</b> When that happens, we tell you instead of making one up.</p>
-<h2>Our record so far</h2><div class="r"><div><span class="s">Bets we called Worth it</span><b>{one}</b></div><div><span class="s">Daily parlays</span><b>{many}</b></div></div><p class="s" style="margin-top:12px">We count every win and every miss. It's early, so this doesn't prove anything yet.</p></main>""" + FOOT
+<h2 id="record">Our record so far</h2><div class="r"><div><span class="s">Bets we called Worth it</span><b>{one}</b></div><div><span class="s">Daily parlays</span><b>{many}</b></div></div><p class="s" style="margin-top:12px">We count every win and every miss. It's early, so this doesn't prove anything yet.</p></main>""" + FOOT
 
 
 def note(title, text, button=""):
