@@ -20,6 +20,7 @@ WEB = bool(os.environ.get("ODDS_API_KEY"))      # true when it runs as the websi
 PARLAYS = HOME / "parlays.json"
 RESULTS = HOME / "results.json"
 STARTED = []         # games already under way at this check
+LOCAL_CALLS = None   # set by main.py, so live calls come straight from the running server
 KEY, LOG, REPORT = HOME / "key.txt", HOME / "picks.csv", HOME / ("index.html" if WEB else "report.html")
 ODDS = "https://api.the-odds-api.com/v4/sports/"
 KALSHI = "https://external-api.kalshi.com/trade-api/v2"
@@ -230,6 +231,7 @@ def paid_plan(key):
 
 def check(key):
     rows, notes, left, full_plan = [], [], None, paid_plan(key)
+    STARTED.clear()
     for sport, okey, series in SPORTS:
         events = kalshi_games(series)
         if not events:
@@ -514,9 +516,8 @@ def live_calls():
     f = HOME / "live_calls.json"
     try: book = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): book = []
-    if live_url():
-        try: new = get(live_url() + "/calls.json")[0]
-        except (OSError, ValueError): new = []
+    if LOCAL_CALLS:
+        new = LOCAL_CALLS()
         have = {c["id"] for c in book}
         for c in new if isinstance(new, list) else []:
             if isinstance(c, dict) and {"id", "ticker", "team", "price", "worth", "t"} <= c.keys() and c["id"] not in have:
@@ -598,7 +599,22 @@ def report(rows, log, notes, left, book, results):
     REPORT.write_text(re.sub("|".join(fill), lambda m: fill[m[0]], PAGE), encoding="utf-8")
 
 
+MOVED = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Worth It?</title>
+<meta http-equiv="refresh" content="0;url=@@"><style>body{font:18px/1.5 system-ui,sans-serif;background:#fffdf5;color:#17120a;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center}a{color:inherit}</style></head>
+<body><p><b>Worth It? has moved.</b><br><a href="@@">Go to the new site</a></p></body></html>"""
+
+
+def moved():
+    """GitHub no longer checks prices or shows picks. It only sends people to the member site on Railway."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    url = live_url() or stop("live_url.txt is missing, so there's nowhere to send people.")
+    REPORT.write_text(MOVED.replace("@@", html.escape(url + "/")), encoding="utf-8")
+    (HOME / "deals.json").write_text('{"t":0,"deals":[]}', encoding="utf-8")
+    print("Old address now points to", url)
+
+
 def main():
+    if os.environ.get("GITHUB_ACTIONS"): return moved()
     HOME.mkdir(parents=True, exist_ok=True)
     key = get_key(new="newkey" in sys.argv[1:])
     print("\nChecking prices...")
@@ -671,6 +687,7 @@ select,input[type=search]{display:block;width:100%;min-height:48px;margin-top:4p
 details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;font-weight:700;padding:13px 0}details p{padding-bottom:14px}.faq{margin-top:34px}
 #log,.hl{margin-top:8px}#t-results h2+*{margin-top:12px}.sp{margin-top:40px}footer{background:var(--y);padding-block:22px}
 .near{margin:12px 0 28px;border:2px solid var(--ink);border-radius:16px;overflow:hidden;background:#fff}.near button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;text-align:left;border:0;border-radius:0;border-top:2px dashed var(--line);padding:12px 16px;font-weight:400}.near button:first-child{border-top:0}.near b{font-size:18px;display:block;line-height:1.25}.near span span b{display:inline;font-size:inherit}.near b.new{display:inline-block;font-size:14px;margin:4px 0}
+.dgs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:14px}.dgs button{padding:6px 4px;line-height:1.2;font-size:15px;min-height:52px}.dgs [aria-pressed=true]{background:var(--y)}
 .add{margin:0 14px 14px}.add.in{background:var(--y)}.more{width:100%;margin-top:12px}h3.sec{font-size:20px;margin:26px 0 0}
 .old li{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:10px 0}
 #bar{position:sticky;bottom:0;background:var(--ink);color:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));z-index:2}#bar .w{display:flex;justify-content:space-between;align-items:center;gap:12px;line-height:1.25}#bar button{background:var(--y);color:var(--ink);border:0;flex:none}
@@ -694,21 +711,21 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 </style></head><body>
 <div id="fresh" role="status" hidden><div class="w"><b id="freshm"></b><button id="freshb">See it</button></div></div>
 <header><div class="w"><span class="logo">Worth It?</span><h1>Is that bet a good deal?</h1><p>Tap a game. We'll tell you if the price is worth it. <b>Checked @@TIME@@.</b></p>
-<div class="tabs" role="tablist"><button role="tab" id="tab-games" data-v="games">Games</button><button role="tab" id="tab-parlays" data-v="parlays">Parlays</button><button role="tab" id="tab-results" data-v="results">Results</button><button role="tab" id="tab-pro" data-v="pro">Pro</button></div></div></header>
+<div class="tabs" role="tablist"><button role="tab" id="tab-games" data-v="games">Games</button><button role="tab" id="tab-parlays" data-v="parlays">Parlays</button><button role="tab" id="tab-results" data-v="results">Results</button><button role="tab" id="tab-pro" data-v="pro">Account</button></div></div></header>
 <main class="w">
 <section id="t-games" role="tabpanel" aria-labelledby="tab-games">
 <div class="how" id="how" hidden><h2>How it works</h2><ol><li>Pick a game.</li><li>See if the price is good.</li><li>Check the price on Kalshi before you do anything.</li></ol><button id="howb">Got it</button></div>
 <ul class="key"><li><span class="chip good">Worth it</span>Costs less than it should.</li><li><span class="chip fair">Close call</span>Fair price, but no deal.</li><li><span class="chip bad">Not worth it</span>Costs too much. Skip it.</li></ul>
 <div id="live" hidden></div><h2 id="nearh">Closest to a good deal</h2><div class="near" id="near"></div>
+<h2>Underdog spots</h2><p id="dogt"></p><div class="dgs" id="dgs" role="group" aria-label="Kind of spot"></div><div class="near" id="dogs"></div>
 <h2>Pick a game</h2>
 <div class="sports" id="sport" role="group" aria-label="Sport"></div><div class="f"><label>Show me<select id="show"><option value="all">Big games first</option><option value="soon">Starting soonest</option><option value="best">Best prices first</option><option value="good">Only Worth it</option></select></label><label>Your bet<select id="bet"></select></label></div>
 <input type="search" id="q" placeholder="Or type a team" aria-label="Type a team"><div id="list"></div></section>
 <section id="t-parlays" role="tabpanel" aria-labelledby="tab-parlays"><h2>Parlays</h2><p>A parlay is a few bets in one. <b>All of them have to win.</b></p>
 <div class="sty" id="sty"></div><div id="par"></div></section>
-<section id="t-pro" role="tabpanel" aria-labelledby="tab-pro"><h2>Worth It? Pro</h2><p>Coming soon. Here's what we're building.</p>
-<div class="plan pp"><h3>Pro</h3><ul><li><b>Alerts</b>Get told when a bet turns Worth it, even with the site closed.</li><li><b>Live games</b>See when Kalshi overreacts to a big play. Free while we test it.</li><li><b>My bets</b>Save the bets you made and see how you're really doing.</li></ul></div>
-<div class="plan"><h3>Free</h3><ul><li><b>Prices before the game</b>See if a Kalshi price is good before it starts.</li><li><b>Parlay builder</b>Build one, fix it and run it 100 times.</li><li><b>Our results</b>Every win and every miss.</li></ul></div>
-<p>If you gave us your email, you're on the list. We'll tell you when Pro opens.</p><p class="s" style="margin-top:10px">Pro won't promise wins. It helps you find better prices, and good prices still lose a lot.</p></section>
+<section id="t-pro" role="tabpanel" aria-labelledby="tab-pro"><h2>Your account</h2><p>You're signed in with Whop.</p>
+<div class="plan"><h3>Your membership</h3><p style="margin:8px 0 12px">$19.99 a month after your free trial. To cancel or change your card, go to your memberships on Whop.</p><a class="go" href="https://whop.com/" target="_blank" rel="noopener">Open Whop</a></div>
+<form method="post" action="/logout"><button>Sign out</button></form><p class="s" style="margin-top:14px">Good prices still lose a lot. Only bet money you can lose.</p></section>
 <section id="t-results" role="tabpanel" aria-labelledby="tab-results"><h2>Parlays that hit</h2>@@HITS@@<p class="s">We lock in one parlay of each kind every day, usually 3 picks, and count every one, win or lose. Payouts are estimates.</p>
 <h2 class="sp">Single bets we called Worth it</h2><div class="st">@@STATS@@</div><p class="s">Still testing. A short winning streak proves nothing.</p><ul id="log">@@HIST@@</ul></section>
 @@SIGNUP@@<section class="faq"><h2>Questions</h2>
@@ -718,7 +735,7 @@ details{border-top:2px solid var(--line);margin-top:4px}summary{cursor:pointer;f
 <details><summary>How fresh are the prices?</summary><p>Last checked @@TIME@@, and they update about every hour, 8 AM to midnight Central. Look at Kalshi for today's price, then use the − and + buttons to match it.</p></details>
 <details><summary>Why can't I find my game?</summary>@@NOTES@@</details></section></main>
 <div id="bar" hidden><div class="w"><span id="bart"></span><button id="barb">See it</button></div></div>
-<footer><div class="w"><p><b>Free test, not betting advice.</b> 21+. Nothing here is a promise. Most parlays lose. If betting stops being fun, call 1-800-GAMBLER.</p><p class="s" style="margin-top:8px;color:inherit">Past scores: <a href="https://github.com/sportsdataverse/sportsdataverse-data">SportsDataverse</a> (CC BY 4.0) and <a href="https://github.com/nflverse/nfldata">nflverse</a>.</p></div></footer>
+<footer><div class="w"><p><b>Information only, not betting advice.</b> 21+. Nothing here is a promise. Most parlays lose. If betting stops being fun, call 1-800-GAMBLER.</p><p class="s" style="margin-top:8px;color:inherit">Past scores: <a href="https://github.com/sportsdataverse/sportsdataverse-data">SportsDataverse</a> (CC BY 4.0) and <a href="https://github.com/nflverse/nfldata">nflverse</a>.</p></div></footer>
 <script>{
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt()+";");
 // each team: [name, Kalshi price, what it's worth, opponent] in cents. Games that have started are hidden.
@@ -799,6 +816,17 @@ function near(){const D=G.flatMap((g,i)=>deals(g).map(d=>({i,g,d}))).sort((a,b)=
  if(D.length){$("near").innerHTML=D.map(({i,g,d:[n,p,f,k,id]})=>`<button data-o="${i}" data-j="${k}"><span><b>${esc(n)}${k=="winner"?" to win":""}</b>${isNew(id)?`<b class="new">New</b>`:""}<span class="s">${esc(g.teams[0][0])} vs ${esc(g.teams[0][3])}<br>${esc(g.when)}</span><span style="display:block;margin-top:4px">${needs(n)} ${say(p,f)} <b style="display:inline;font-size:inherit">$${S.bet} pays ${usd(pays(p))} if it wins.</b></span></span><span class="chip good">Worth it</span></button>`).join("");return}
  const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:edge(t[1],t[2])})).filter(x=>x.e<6).sort((a,b)=>b.e-a.e)[0];return b?[b]:[]}).sort((a,b)=>b.e-a.e).slice(0,3);
  $("near").innerHTML=L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e,t[1])=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e,t[1])}">${N[kind(e,t[1])]}</span></button>`).join("")||`<p style="padding:14px 16px">No games to check right now.</p>`}
+// spots by type. Underdogs under 15% are left out, because they almost never win.
+const DG={dog:["Underdogs","Teams that will probably lose, but the payout makes up for it. Expect to lose more of these than you win."],pts:["Underdogs with points","They don't have to win. They can lose and you still win, as long as it's close enough."],fav:["Favorites to skip","Teams that will probably win, but Kalshi charges too much for them."]};
+let dk="dog";
+const in10=f=>Math.max(1,Math.min(9,Math.round(f/10)));
+const edgeFor=(g,n)=>{if(!g.why)return"";const w=cases(g).find(x=>x[0]==n);return w&&!w[1][0].startsWith("Not much")?w[1][0]:""};
+function dogs(){$("dgs").innerHTML=Object.entries(DG).map(([k,d])=>`<button id="dg-${k}" data-k="${k}" aria-pressed="${k==dk}">${d[0]}</button>`).join("");$("dogt").textContent=DG[dk][1];
+ const A=G.flatMap((g,i)=>dk=="pts"?(g.lines||[]).filter(l=>l[3]=="spread"&&/ \+[\d.]+$/.test(l[0])).map(l=>({i,g,n:l[0],p:l[1],f:l[2],k:"spread"})):g.teams.filter(t=>dk=="dog"?t[2]>=15&&t[2]<50:t[2]>50).map(t=>({i,g,n:t[0],p:t[1],f:t[2],k:"winner"}))).map(x=>({...x,e:edge(x.p,x.f),q:kind(edge(x.p,x.f),x.p)}));
+ const fav=dk=="fav",one=new Set,hit=A.filter(x=>x.q==(fav?"bad":"good")).sort((a,b)=>fav?a.e-b.e:b.e-a.e).filter(x=>!one.has(x.i)&&one.add(x.i)).slice(0,5);
+ const next=fav||hit.length?[]:A.filter(x=>x.q=="fair").sort((a,b)=>b.e-a.e).filter(x=>!one.has(x.i)&&one.add(x.i)).slice(0,3);
+ const row=x=>{const why=fav?"":edgeFor(x.g,x.k=="winner"?x.n:x.n.replace(/ \+[\d.]+$/,"")),t=target(x.f);return`<button data-o="${x.i}" data-j="${x.k}"><span><b>${esc(x.n)}${x.k=="winner"&&!fav?" to win":""}</b><span class="s">${esc(x.g.teams[0][0])} vs ${esc(x.g.teams[0][3])}<br>${esc(x.g.when)}</span><span style="display:block;margin-top:4px">${x.k=="spread"?needs(x.n)+" ":""}${say(x.p,x.f)} ${fav?"":`Hits about ${in10(x.f)} in 10 times. $${S.bet} pays ${usd(pays(x.p))} if it wins.`}${x.q=="fair"&&t?` Good deal at ${t}¢ or less.`:""}</span>${why?`<span style="display:block;margin-top:4px"><b>Going for them:</b> ${why}</span>`:""}</span><span class="chip ${x.q}">${N[x.q]}</span></button>`};
+ $("dogs").innerHTML=(hit.length?"":`<p style="padding:14px 16px">${fav?"No favorites look overpriced right now.":next.length?"None are a good deal right now. These are the closest:":"None are close to a good deal right now. Check back near game time."}</p>`)+[...hit,...next].map(row).join("")}
 const val=l=>l.f/(l.p+fee(l.p)),stats=L=>{const m=k=>L.reduce((a,l)=>a*l[k]/100,1)*100,p=m("p"),f=m("f"),win=pays(p);return{f,win,back:win*f/100}};
 const pct=f=>(f<0.1?"under 0.1":f<10?f.toFixed(1):Math.round(f))+"%",few=n=>n+(n==1?" pick":" picks");
 const runBtn=`<button class="run" data-x="run">Run it 100 times</button><div id="sim"></div>`;
@@ -850,10 +878,10 @@ function toggle(i,j){const g=G[i],[n,p,f,o,k]=g.teams[j],at=cart.findIndex(l=>l.
  if(at>=0){cart.splice(at,1);return changed()}
  const other=cart.findIndex(l=>g.teams.some(t=>t[4]==l.k)||l.n==o&&l.t==g.t),pick={k,n,o,sp:g.sport,w:g.when,t:g.t,p,f};
  if(other>=0)cart[other]=pick;else if(cart.length>=10){$("a"+i+"-"+j).textContent="10 is the most you can add";return}else cart.push(pick);changed()}
-async function share(b){const L=legsNow(),{f,win}=stats(L),url=location.origin+location.pathname,text=`My ${L.length}-pick parlay: ${L.map(l=>l.n).join(", ")}. About ${pct(f)} chance to hit, $${S.bet} could pay ${usd(win)}. Check yours:`;
+async function share(b){const L=legsNow(),{f,win}=stats(L),url=location.origin+"/",text=`My ${L.length}-pick parlay: ${L.map(l=>l.n).join(", ")}. About ${pct(f)} chance to hit, $${S.bet} could pay ${usd(win)}. Check yours:`;
  try{if(navigator.share)await navigator.share({text,url});else{await navigator.clipboard.writeText(text+" "+url);b.textContent="Copied. Paste it in a text"}}catch(e){if(e.name!="AbortError")b.textContent="Couldn't share. Try a screenshot"}}
 const bets=()=>[...new Set([5,10,20,50,100,S.bet])].sort((a,b)=>a-b).map(b=>`<option value="${b}"${b==S.bet?" selected":""}>$${b}</option>`).join("");
-function setBet(v){S.bet=+v;try{localStorage.setItem("bet",v)}catch{}$("bet").innerHTML=bets();near();list();par();bar()}
+function setBet(v){S.bet=+v;try{localStorage.setItem("bet",v)}catch{}$("bet").innerHTML=bets();near();dogs();list();par();bar()}
 function tab(){const v=["parlays","results","pro"].find(x=>"#"+x==location.hash)||"games";for(const x of["games","parlays","results","pro"]){$("t-"+x).hidden=x!=v;$("tab-"+x).setAttribute("aria-selected",x==v)}bar()}
 const go=v=>{history.replaceState(null,"","#"+v);tab();scrollTo(0,0)};
 const order=["NFL","NBA","College football","College basketball"],sports=()=>$("sport").innerHTML=["All",...order.filter(x=>G.some(g=>g.sport==x)),...new Set(G.map(g=>g.sport).filter(x=>!order.includes(x)))].map((x,i)=>`<button id="sp${i}" data-s="${esc(x)}" aria-pressed="${x==S.sport}">${x=="All"?"All sports":esc(x)}</button>`).join("");sports();
@@ -867,7 +895,8 @@ $("list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{o,i,
  if(o!=null){const was=b.getBoundingClientRect().top;S.open=S.open==+o?-1:+o;if(S.open>=0)jump(S.open);list();const n=$("o"+o);scrollBy(0,n.getBoundingClientRect().top-was);n.focus({preventScroll:true});return}
  const k=i+"-"+j,p=S.px[k]??G[i].teams[j][1];if(d=="0")delete S.px[k];else S.px[k]=Math.max(1,Math.min(99,(+d>0?Math.floor(p):Math.ceil(p))+ +d));list();$(b.id||"d"+k).focus({preventScroll:true})};
 $("sty").onclick=e=>{const b=e.target.closest("button");if(b){S.st=b.dataset.y;S.msg="";par();bar();$(b.id).focus()}};
-$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";sports();S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;if(b.dataset.j)S.grp=b.dataset.j;S.more=true;list();$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
+$("dgs").onclick=e=>{const b=e.target.closest("button");if(b){dk=b.dataset.k;dogs();$("dg-"+dk).focus({preventScroll:true})}};
+$("dogs").onclick=$("near").onclick=e=>{const b=e.target.closest("button");if(!b)return;S.sport="All";sports();S.q=$("q").value="";if(S.show=="good")S.show=$("show").value="all";S.open=+b.dataset.o;if(b.dataset.j)S.grp=b.dataset.j;S.more=true;list();$("g"+S.open).scrollIntoView({block:"start"});$("o"+S.open).focus({preventScroll:true})};
 $("barb").onclick=()=>{S.st="Mine";S.msg="";par();go("parlays")};
 $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=b.dataset;
  if(r!=null){S.undo=cart.slice();S.msg=`Took out ${esc(cart[r].n)}.`;cart.splice(+r,1);if(!cart.length)S.msg="";return changed()}
@@ -876,7 +905,7 @@ $("par").onclick=e=>{const b=e.target.closest("button");if(!b)return;const{x,r}=
  else if(x=="fix"){const w=cart.filter(l=>!RES[l.k]&&l.t>Date.now()).sort((a,b)=>val(a)-val(b))[0],a=stats(cart);S.undo=cart.slice();cart=cart.filter(l=>l!=w);const z=stats(cart);
   S.msg=`Took out ${esc(w.n)}. Your chance went from ${pct(a.f)} to ${pct(z.f)}, and the payout went from ${usd(a.win)} to ${usd(z.win)}.`;changed()}};
 $("par").onchange=e=>{const id=e.target.id;if(id=="n"){S.n=+e.target.value;par()}else setBet(e.target.value);$(id).focus()};
-addEventListener("hashchange",tab);$("bet").innerHTML=bets();S.open=-1;near();list();par();tab();
+addEventListener("hashchange",tab);$("bet").innerHTML=bets();S.open=-1;near();dogs();list();par();tab();
 try{$("how").hidden=localStorage.getItem("how")=="1"}catch{$("how").hidden=false}
 $("howb").onclick=()=>{$("how").hidden=true;try{localStorage.setItem("how","1")}catch{}};
 // tell people when a bet becomes Worth it while they're here

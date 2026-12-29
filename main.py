@@ -1,19 +1,39 @@
 #!/usr/bin/env python3
-"""Worth It? live server. Runs all day on Railway and answers one question for games being played:
-is Kalshi's price right now better than what the sportsbooks think?
+"""Worth It? member site. Runs all day on Railway. It shows a public front page, lets people sign in
+with Whop, and only shows the picks to people with a paid (or trial) membership.
 
-It only looks. It never places a bet. It needs ODDS_API_KEY set in Railway's Variables.
-Optional: LIVE_SPORTS (default "NBA,NFL"), SITE (the website allowed to read it).
+It only looks at prices. It never places a bet.
+
+Railway Variables:
+  ODDS_API_KEY      from The Odds API
+  WHOP_APP_ID       starts with app_   (Whop, Developer, your app)
+  WHOP_API_KEY      an account API key  (Whop, Developer, Account API keys)
+  WHOP_PRODUCT_ID   starts with prod_
+  WHOP_LINK         your Whop checkout link
+  OPEN              set to yes when people can buy
+Optional: WHOP_CLIENT_SECRET, LIVE_SPORTS (default "NBA,NFL")
 """
-import json, os, threading, time, urllib.error, urllib.parse
+import base64, hashlib, hmac, html, json, os, re, secrets, shutil, threading, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from statistics import median
 from pathlib import Path
+
+# Private storage on Railway (a Volume). Picks, results and scores live here, never in the public GitHub files.
+DISK = Path(os.environ["RAILWAY_VOLUME_MOUNT_PATH"]) if os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") else None
+os.environ["GOODPRICE_HOME"] = str((DISK or Path("/tmp/worthit")) / "site")
+os.environ["TZ"] = "CST6CDT,M3.2.0,M11.1.0"      # Central time
+if hasattr(time, "tzset"): time.tzset()
 import website as W
 
 KEY = os.environ.get("ODDS_API_KEY", "").strip()
-SITE = os.environ.get("SITE", "https://worthitbets.github.io")
+BASE = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"] if os.environ.get("RAILWAY_PUBLIC_DOMAIN") else os.environ.get("BASE", "http://localhost:8080")
+env = lambda k: os.environ.get(k, "").strip()
+WHOP = env("WHOP_API") or "https://api.whop.com"
+APP, WKEY, PRODUCT, SECRET = env("WHOP_APP_ID"), env("WHOP_API_KEY"), env("WHOP_PRODUCT_ID"), env("WHOP_CLIENT_SECRET")
+LINK = env("WHOP_LINK") if env("WHOP_LINK").startswith("https://") else ""
+OPEN = env("OPEN").lower() == "yes" and bool(LINK and APP and WKEY and PRODUCT)
 SPORTS = [s for s in W.SPORTS if s[0] in [x.strip() for x in os.environ.get("LIVE_SPORTS", "NBA,NFL").split(",")]]
 KALSHI_EVERY = 10       # seconds between Kalshi checks, which are free
 QUICK, SLOW, SLOWEST = 40, 180, 600   # seconds between sportsbook checks: something happened, quiet game, saving credits
@@ -21,10 +41,8 @@ JUMP, HOT = 4.0, 240    # a Kalshi move this big (cents) means something happene
 OTHER_USE = 200         # credits a day left alone for the main website
 FRESH = 100             # seconds before live sportsbook odds are too old to use
 SETTLE = 75             # seconds to wait after a score changes
+RUN = 6                 # basketball: points the lead has to change between checks to count as something big
 GOOD, TOO_GOOD = 2.0, 8.0   # live needs a bigger edge than before a game
-
-# Private storage on Railway (a Volume). Our own score history lives here, never in the public GitHub files.
-DISK = Path(os.environ["RAILWAY_VOLUME_MOUNT_PATH"]) if os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") else None
 
 lock = threading.Lock()
 games = {}              # game id -> everything we know about it
@@ -128,6 +146,17 @@ def fair_now(event):
     return {home: 100 * min(est), away: 100 * (1 - max(est))}, newest
 
 
+def big_score(okey, old, new):
+    """Did the score change enough to wait? Any score in football. In basketball only a run,
+    because someone scores every few seconds. Price jumps still make either one wait."""
+    if new == old: return False
+    if "basketball" not in okey: return True
+    try:
+        a, b = sorted(new)
+        return abs((int(new[a]) - int(new[b])) - (int(old[a]) - int(old[b]))) >= RUN
+    except (KeyError, ValueError, TypeError): return True
+
+
 def check_odds(okey, with_scores):
     for e in ask(f"{okey}/odds?regions=us&markets=h2h&oddsFormat=decimal"):
         g = games.get(e["id"])
@@ -143,7 +172,7 @@ def check_odds(okey, with_scores):
             if not g: continue
             new = {s["name"]: s["score"] for s in e.get("scores") or []}
             with lock:
-                if new and g["score"] and new != g["score"]: g["scored"] = now()
+                if new and g["score"] and big_score(okey, g["score"], new): g["scored"] = now()
                 g["score"] = new or g["score"]
                 if e.get("completed"): g["over"] = True
 
@@ -254,26 +283,215 @@ def worker():
         time.sleep(2)
 
 
+
+# ---------- the hourly price check that used to run on GitHub
+def seed():
+    """First run: bring over the picks and results we already had, so the record doesn't start over."""
+    W.HOME.mkdir(parents=True, exist_ok=True)
+    old = Path(__file__).resolve().parent / "site"
+    for f in ("picks.csv", "parlays.json", "results.json", "live_calls.json"):
+        if (old / f).exists() and not (W.HOME / f).exists(): shutil.copy(old / f, W.HOME / f)
+
+
+def hourly():
+    seed()
+    W.live_url = lambda: BASE
+    W.signup_html = lambda: ""
+    W.LOCAL_CALLS = lambda: [dict(c) for c in list(calls)]
+    wait = 0
+    while True:
+        time.sleep(wait)
+        wait = 60
+        age = now() - W.REPORT.stat().st_mtime if W.REPORT.exists() else 1e9
+        if age < 3600 or (1 <= datetime.now().hour < 8 and W.REPORT.exists()): continue
+        try:
+            W.NOW = datetime.now(timezone.utc); W.main(); state["checked"] = now(); state["trouble"] = ""
+        except SystemExit as e: state["trouble"] = " ".join(str(e).split())[:200]; wait = 600; print("Price check stopped:", state["trouble"])
+        except Exception as e: state["trouble"] = type(e).__name__; wait = 600; print("Price check problem:", type(e).__name__)
+
+
+def record():
+    """Our real record for the front page, wins and misses."""
+    try: log = [p for p in W.csv.DictReader(open(W.LOG, newline="")) if p["result"] in ("won", "lost")]
+    except (OSError, KeyError): log = []
+    won = sum(p["result"] == "won" for p in log)
+    try: over = [p for p in json.loads(W.PARLAYS.read_text(encoding="utf-8")) if p["tracked"] and p["result"] in ("hit", "miss")]
+    except (OSError, ValueError, KeyError): over = []
+    return (f"{won} won, {len(log) - won} lost" if log else "None finished yet",
+            f"{sum(p['result'] == 'hit' for p in over)} hit, {sum(p['result'] == 'miss' for p in over)} missed" if over else "None finished yet")
+
+
+# ---------- signing in with Whop
+def secret():
+    """Signs the sign-in cookies. Made once and kept in private storage."""
+    f = W.HOME.parent / "cookie_secret"
+    try: return f.read_bytes()
+    except OSError: pass
+    f.parent.mkdir(parents=True, exist_ok=True)
+    k = secrets.token_bytes(32)
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as x: x.write(k)
+    return k
+
+
+b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+SIGN = secret()
+SEEN = {}               # Whop user -> (when we asked, may they come in)
+
+
+def seal(kind, value, seconds):
+    body = b64(json.dumps([kind, value, int(now() + seconds)]).encode())
+    return body + "." + b64(hmac.new(SIGN, body.encode(), hashlib.sha256).digest())
+
+
+def unseal(kind, text):
+    body, _, sig = (text or "").partition(".")
+    if not hmac.compare_digest(sig, b64(hmac.new(SIGN, body.encode(), hashlib.sha256).digest())): return None
+    try: k, value, end = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    except (ValueError, TypeError): return None
+    return value if k == kind and end > now() else None
+
+
+def whop(path, token="", data=None):
+    h = {"Accept": "application/json", "User-Agent": "WorthIt/1.0"}
+    if token: h["Authorization"] = "Bearer " + token
+    if data is not None: h["Content-Type"] = "application/json"
+    with urllib.request.urlopen(urllib.request.Request(WHOP + path, headers=h, data=json.dumps(data).encode() if data is not None else None), timeout=15) as r:
+        return json.loads(r.read())
+
+
+def paid(user):
+    """Ask Whop if this person has a membership right now. Remembered for 5 minutes. If Whop is down,
+    people who had access in the last day stay in, and everybody else waits."""
+    if not user or not (WKEY and PRODUCT): return False
+    t, ok = SEEN.get(user, (0, False))
+    if now() - t < 300: return ok
+    try:
+        ok = whop(f"/api/v1/users/{urllib.parse.quote(user, safe='')}/access/{urllib.parse.quote(PRODUCT, safe='')}", WKEY).get("has_access") is True
+        SEEN[user] = (now(), ok)
+        return ok
+    except urllib.error.HTTPError as e:
+        print("Whop access check answered", e.code)
+        if e.code == 404: SEEN[user] = (now(), False); return False
+    except (OSError, ValueError, AttributeError) as e: print("Whop access check failed:", type(e).__name__)
+    return ok and now() - t < 86400
+
+
+CSS = """*{box-sizing:border-box}body{margin:0;background:#fffdf5;color:#17120a;font:18px/1.55 Archivo,system-ui,sans-serif}.w{width:min(720px,100% - 32px);margin:auto}
+header{background:#ffd91a;padding:28px 0 34px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px}.logo{font-weight:900;font-size:22px;background:#d9001b;color:#fff;padding:4px 12px;border-radius:8px;transform:rotate(-2deg)}
+h1{font-size:clamp(38px,9vw,64px);line-height:1.02;font-weight:900;margin:26px 0 12px;text-wrap:balance}h2{font-size:30px;font-weight:900;line-height:1.1;margin:44px 0 14px}p{margin:0 0 12px;max-width:60ch}a{color:inherit}
+.go{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 26px;background:#17120a;color:#fff;font:inherit;font-weight:800;border:0;border-radius:12px;text-decoration:none;cursor:pointer}.in{font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+.price{font-weight:700;margin:14px 0 0}.ex{background:#fff;border:2px solid #17120a;border-radius:16px;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;gap:14px}.ex b{font-size:20px;display:block}.chip{background:#d9001b;color:#fff;font-weight:800;border-radius:8px;padding:5px 11px;white-space:nowrap;font-size:15px}
+ul{list-style:none;margin:0;padding:0}li{border-top:2px dashed #d8cfb4;padding:12px 0}li:first-child{border-top:0}li b{display:block}.s{font-size:15px;color:#5a5140}.r{display:flex;flex-wrap:wrap;gap:14px 44px}.r b{display:block;font-size:26px;font-weight:900}
+footer{border-top:2px solid #17120a;margin-top:48px;padding:22px 0 40px;font-size:15px}:focus-visible{outline:3px solid #0a4fd6;outline-offset:2px}"""
+HEAD = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Worth It?</title><meta name="description" content="See whether a Kalshi sports price looks like a good deal. Information only, 21+."><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;700;800;900&display=swap"><style>' + CSS + "</style></head><body>"
+FOOT = '<footer><div class="w"><p><b>Information only, not betting advice.</b> 21+. We don\'t take bets or hold money. Nothing here is a promise, and good prices still lose a lot. If betting stops being fun, call 1-800-GAMBLER.</p><p>We keep your Whop user ID in a cookie so you stay signed in. Whop handles your payment, and we never see your card.</p><p>Not connected to Kalshi or any sportsbook.</p></div></footer></body></html>'
+
+
+def front():
+    one, many = record()
+    buy = f'<a class="go" href="{html.escape(LINK)}">Start 3 days free</a><p class="price">Then $19.99 a month. It renews until you cancel, and you can cancel anytime.</p>' if OPEN else '<p class="price">Opening soon.</p>'
+    return HEAD + f"""<header><div class="w"><div class="top"><span class="logo">Worth It?</span><a class="in" href="/login">Sign in</a></div>
+<h1>Is that bet a good deal?</h1><p>We compare Kalshi's sports prices with what the sportsbooks think, then tell you if the price is worth it.</p>{buy}</div></header>
+<main class="w"><h2>What you see</h2><div class="ex"><span><b>Underdogs to win</b>You pay 31¢. We think it's worth 35¢.</span><span class="chip">Worth it</span></div><p class="s" style="margin-top:8px">Example only, not a real game.</p>
+<h2>What you get</h2><ul><li><b>Worth it prices</b>NFL, NBA, college football and college basketball, checked about every hour.</li><li><b>Underdog spots</b>Underdogs that cost less than they should, and favorites to skip.</li><li><b>Live NBA and NFL games</b>Prices that update while they play.</li><li><b>Parlay builder</b>Build one, see the real odds, and run it 100 times.</li></ul>
+<h2>Our record so far</h2><div class="r"><div><span class="s">Single bets we called Worth it</span><b>{one}</b></div><div><span class="s">Daily parlays</span><b>{many}</b></div></div><p class="s" style="margin-top:12px">Every win and every miss is counted. It's early, and a short record doesn't prove anything.</p></main>""" + FOOT
+
+
+def note(title, text, button=""):
+    return HEAD + f'<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It?</a></div><h1>{title}</h1><p>{text}</p>{button}</div></header>' + FOOT
+
+
+def locked():
+    buy = f'<a class="go" href="{html.escape(LINK)}">Start 3 days free</a><p class="price">Then $19.99 a month. Cancel anytime.</p>' if OPEN else '<p class="price">Memberships open soon.</p>'
+    return note("You need a membership to see this", "You're signed in, but Whop says this account doesn't have an active Worth It? membership. If you just paid, wait a minute and reload. If you have two Whop accounts, sign out and use the other one.",
+                buy + '<form method="post" action="/logout" style="margin-top:14px"><button class="in" style="background:none;border:0;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0">Sign out</button></form>')
+
+
 class Page(BaseHTTPRequestHandler):
+    server_version, sys_version, timeout = "WorthIt", "", 30
+
+    def cookie(self, name):
+        try: c = SimpleCookie(self.headers.get("Cookie", "")).get(name)
+        except CookieError: return ""
+        return c.value if c else ""
+
+    def set_cookie(self, name, value, seconds):
+        return f"{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax" + ("; Secure" if BASE.startswith("https") else "")
+
+    def reply(self, body, kind="text/html", code=200, extra=()):
+        body = body.encode() if isinstance(body, str) else body
+        self.send_response(code)
+        for k, v in [("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store, private"), ("X-Content-Type-Options", "nosniff"),
+                     ("X-Frame-Options", "DENY"), ("Referrer-Policy", "strict-origin-when-cross-origin"), *extra]: self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD": self.wfile.write(body)
+
+    def go(self, url, *cookies): self.reply("", code=302, extra=[("Location", url), *[("Set-Cookie", c) for c in cookies]])
+
     def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/live.json": body = state.get("json") or b'{"t":0,"games":[]}'
-        elif path == "/calls.json": body = state.get("calls") or b"[]"
-        elif path in ("/", "/health"):
-            body = json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"], used_today=state["start"] - (state["left"] or 0) if state["start"] else 0,
-                private_storage=bool(DISK), scores_saved=state.get("scores", 0), games_today=len(games), live=sum(map(is_live, games.values())), matched=sum(bool(g["tick"]) for g in games.values()))).encode()
-        else: self.send_error(404); return
-        self.send_response(200)
-        for k, v in {"Content-Type": "application/json; charset=utf-8", "Content-Length": str(len(body)), "Cache-Control": "no-store",
-                     "Access-Control-Allow-Origin": SITE, "X-Content-Type-Options": "nosniff"}.items(): self.send_header(k, v)
-        self.end_headers(); self.wfile.write(body)
+        path, _, query = self.path.partition("?")
+        if path == "/": return self.reply(front())
+        if path == "/health": return self.health()
+        if path == "/login": return self.login()
+        if path == "/callback": return self.callback(dict(urllib.parse.parse_qsl(query)))
+        if path not in ("/app", "/live.json", "/deals.json"): return self.reply(note("Page not found", "That page isn't here."), code=404)
+        user = unseal("user", self.cookie("who"))
+        ok = paid(user)
+        if path == "/app":
+            if not user: return self.go("/login")
+            if not ok: return self.reply(locked(), code=403)
+            try: return self.reply(W.REPORT.read_bytes())
+            except OSError: return self.reply(note("Checking prices", "We're getting today's prices. Give it a minute and reload."), code=503)
+        if not ok: return self.reply('{"error":"members only"}', "application/json", 403)
+        if path == "/live.json": return self.reply(state.get("json") or b'{"t":0,"games":[]}', "application/json")
+        try: self.reply((W.HOME / "deals.json").read_bytes(), "application/json")
+        except OSError: self.reply('{"t":0,"deals":[]}', "application/json")
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        if self.path == "/logout" and self.headers.get("Origin", BASE) == BASE: return self.go("/", self.set_cookie("who", "", 0))
+        self.reply(note("Page not found", "That page isn't here."), code=404)
+
+    def login(self):
+        if not (APP and WKEY and PRODUCT): return self.reply(note("Opening soon", "Sign in isn't turned on yet."), code=503)
+        st, ver = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+        ask_for = dict(response_type="code", client_id=APP, redirect_uri=BASE + "/callback", scope="openid", state=st, nonce=secrets.token_urlsafe(16),
+                       code_challenge=b64(hashlib.sha256(ver.encode()).digest()), code_challenge_method="S256")
+        self.go(f"{WHOP}/oauth/authorize?" + urllib.parse.urlencode(ask_for), self.set_cookie("try", seal("try", [st, ver], 900), 900))
+
+    def callback(self, q):
+        again = '<a class="go" href="/login">Try again</a>'
+        kept, clear = unseal("try", self.cookie("try")), self.set_cookie("try", "", 0)
+        if q.get("error"): return self.reply(note("Sign in was canceled", "Whop didn't sign you in.", again), code=400, extra=[("Set-Cookie", clear)])
+        if not kept or not q.get("code") or not hmac.compare_digest(kept[0].encode(), q.get("state", "").encode()):
+            return self.reply(note("That sign in expired", "It took too long, or cookies are off.", again), code=400, extra=[("Set-Cookie", clear)])
+        try:
+            data = dict(grant_type="authorization_code", code=q["code"], redirect_uri=BASE + "/callback", client_id=APP, code_verifier=kept[1])
+            if SECRET: data["client_secret"] = SECRET
+            user = whop("/oauth/userinfo", whop("/oauth/token", data=data)["access_token"])["sub"]
+            if not re.fullmatch(r"user_[A-Za-z0-9]+", user): raise ValueError
+        except urllib.error.HTTPError as e:
+            print("Whop sign in answered", e.code, e.read(300).decode("utf-8", "replace")); user = ""
+        except (OSError, ValueError, KeyError, TypeError) as e: print("Whop sign in failed:", type(e).__name__); user = ""
+        if not user: return self.reply(note("Whop didn't answer", "We couldn't finish signing you in.", again), code=502, extra=[("Set-Cookie", clear)])
+        SEEN.pop(user, None)        # ask Whop fresh, in case they just paid
+        self.go("/app", clear, self.set_cookie("who", seal("user", user, 30 * 86400), 30 * 86400))
+
+    def health(self):
+        self.reply(json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"], private_storage=bool(DISK), scores_saved=state.get("scores", 0),
+            games_today=len(games), live=sum(map(is_live, games.values())), prices_checked_minutes_ago=round((now() - W.REPORT.stat().st_mtime) / 60) if W.REPORT.exists() else None, price_trouble=state.get("trouble", ""),
+            whop=dict(app=APP.startswith("app_"), key=bool(WKEY), product=PRODUCT.startswith("prod_"), link=bool(LINK)), open=OPEN)), "application/json")
 
     def log_message(self, *a): pass
 
 
 if __name__ == "__main__":
-    if KEY: threading.Thread(target=worker, daemon=True).start()
-    else: state["note"] = "Add ODDS_API_KEY in Railway's Variables tab"
+    if KEY:
+        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=hourly, daemon=True).start()
+    else: seed(); state["note"] = "Add ODDS_API_KEY in Railway's Variables tab"
     port = int(os.environ.get("PORT", 8080))
-    print("Live server running on port", port)
+    print("Worth It? running on port", port)
     ThreadingHTTPServer(("0.0.0.0", port), Page).serve_forever()
