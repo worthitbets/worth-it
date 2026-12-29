@@ -782,7 +782,7 @@ function cases(g){const[x,y]=g.why,A=g.teams[0][0],B=g.teams[0][3],me=(a,b,o)=>{
   if(a.w>b.w)L.push(`${wl(a)}. The other team won ${b.w} of ${b.n}.`);
   const da=a.f-a.a,db=b.f-b.a;if(da>db+1)L.push(da>0?`Outscoring teams by ${da.toFixed(1)} a game lately.`:`Losing by less lately: ${(-da).toFixed(1)} a game, compared to ${(-db).toFixed(1)}.`);
   if(a.beat>b.beat)L.push(`Beat them ${a.beat==1?"once":a.beat+" times"} already this season.`);
-  if(a.rest>=b.rest+1)L.push(`More rest: ${a.rest} days off, compared to ${b.rest}.`);
+  if(b.rest<=4&&a.rest>=b.rest+1)L.push(`More rest: ${a.rest} days off, compared to ${b.rest}.`);
   return L.length?L:["Not much in the recent scores points their way."]};
  return[[A,me(x,y)],[B,me(y,x)]]}
 function why(g){const row=([d,o,u,t])=>`<li><span>${d}, ${esc(o)}</span><b class="${u>t?"w1":"l1"}">${u>t?"Won":u<t?"Lost":"Tied"} ${u}-${t}</b></li>`;
@@ -814,8 +814,8 @@ try{const now=G.flatMap(g=>deals(g).map(d=>d[4]));localStorage.setItem("deals",J
 function near(){const D=G.flatMap((g,i)=>deals(g).map(d=>({i,g,d}))).sort((a,b)=>edge(b.d[1],b.d[2])-edge(a.d[1],a.d[2])).slice(0,6);
  $("nearh").textContent=D.length?"Worth it bets":"Closest to a good deal";
  if(D.length){$("near").innerHTML=D.map(({i,g,d:[n,p,f,k,id]})=>`<button data-o="${i}" data-j="${k}"><span><b>${esc(n)}${k=="winner"?" to win":""}</b>${isNew(id)?`<b class="new">New</b>`:""}<span class="s">${esc(g.teams[0][0])} vs ${esc(g.teams[0][3])}<br>${esc(g.when)}</span><span style="display:block;margin-top:4px">${needs(n)} ${say(p,f)} <b style="display:inline;font-size:inherit">$${S.bet} pays ${usd(pays(p))} if it wins.</b></span></span><span class="chip good">Worth it</span></button>`).join("");return}
- const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:edge(t[1],t[2])})).filter(x=>x.e<6).sort((a,b)=>b.e-a.e)[0];return b?[b]:[]}).sort((a,b)=>b.e-a.e).slice(0,3);
- $("near").innerHTML=L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e,t[1])=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e,t[1])}">${N[kind(e,t[1])]}</span></button>`).join("")||`<p style="padding:14px 16px">No games to check right now.</p>`}
+ const L=G.flatMap((g,i)=>{const b=g.teams.map((t,j)=>({i,t,j,e:edge(t[1],t[2])})).filter(x=>x.e<6&&kind(x.e,x.t[1])!="bad").sort((a,b)=>b.e-a.e)[0];return b?[b]:[]}).sort((a,b)=>b.e-a.e).slice(0,3);
+ $("near").innerHTML=(L.length?`<p style="padding:14px 16px">Nothing is worth it right now. That's normal, because real deals are rare. These are the closest:</p>`:"")+(L.map(({i,t,e})=>`<button data-o="${i}"><span><b>${esc(t[0])}</b><span class="s">${c(t[1])}¢ now. ${kind(e,t[1])=="good"?"That's a good deal":target(t[2])?`Good deal at ${target(t[2])}¢ or less`:"Not a deal yet"}</span></span><span class="chip ${kind(e,t[1])}">${N[kind(e,t[1])]}</span></button>`).join("")||`<p style="padding:14px 16px">${G.length?"Nothing is close to a good deal right now. That's normal. Check back near game time.":"No games to check right now."}</p>`)}
 // spots by type. Underdogs under 15% are left out, because they almost never win.
 const DG={dog:["Underdogs","Teams that will probably lose, but the payout makes up for it. Expect to lose more of these than you win."],pts:["Underdogs with points","They don't have to win. They can lose and you still win, as long as it's close enough."],fav:["Favorites to skip","Teams that will probably win, but Kalshi charges too much for them."]};
 let dk="dog";
