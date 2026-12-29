@@ -11,6 +11,9 @@ Railway Variables:
   WHOP_PRODUCT_ID   starts with prod_
   WHOP_LINK         your Whop checkout link
   WHOP_PLAN_ID      starts with plan_ (optional, lets people pay right on this site)
+  WHOP_ALERT_KEY    the APP's own API key, only for sending phone alerts
+  WHOP_EXPERIENCE_ID  starts with exp_ (the app once it is added to the product)
+  ALERTS            set to on when members should get alerts. Until then only the owner can send a test
   OPEN              set to yes when people can buy
 Optional: WHOP_CLIENT_SECRET, LIVE_SPORTS (default "NBA,NFL")
 """
@@ -36,6 +39,9 @@ APP, WKEY, PRODUCT, SECRET = env("WHOP_APP_ID"), env("WHOP_API_KEY"), env("WHOP_
 LINK = env("WHOP_LINK") if env("WHOP_LINK").startswith("https://") else ""
 PLAN = env("WHOP_PLAN_ID") if re.fullmatch(r"plan_[A-Za-z0-9]+", env("WHOP_PLAN_ID")) else ""
 BUY = "/join" if PLAN else html.escape(LINK)
+AKEY, EXP = env("WHOP_ALERT_KEY"), env("WHOP_EXPERIENCE_ID") if re.fullmatch(r"exp_[A-Za-z0-9]+", env("WHOP_EXPERIENCE_ID")) else ""
+ALERTS = env("ALERTS").lower() in ("on", "yes") and bool(AKEY and EXP)
+PER_DAY, FROM, UNTIL = 5, 9, 22         # most alerts in a day, and the Central hours they can go out
 OPEN = env("OPEN").lower() == "yes" and bool(LINK and APP and WKEY and PRODUCT)
 SPORTS = [s for s in W.SPORTS if s[0] in [x.strip() for x in os.environ.get("LIVE_SPORTS", "NBA,NFL").split(",")]]
 KALSHI_EVERY = 10       # seconds between Kalshi checks, which are free
@@ -308,9 +314,58 @@ def hourly():
         age = now() - W.REPORT.stat().st_mtime if W.REPORT.exists() else 1e9
         if age < 3600 or (1 <= datetime.now().hour < 8 and W.REPORT.exists()): continue
         try:
-            W.NOW = datetime.now(timezone.utc); W.main(); state["checked"] = now(); state["trouble"] = ""
+            W.NOW = datetime.now(timezone.utc); W.main(); state["checked"] = now(); state["trouble"] = ""; alert_new()
         except SystemExit as e: state["trouble"] = " ".join(str(e).split())[:200]; wait = 600; print("Price check stopped:", state["trouble"])
         except Exception as e: state["trouble"] = type(e).__name__; wait = 600; print("Price check problem:", type(e).__name__)
+
+
+# ---------- phone alerts, sent through Whop
+def send_alert(title, text, users=None):
+    """Queue one alert. Returns "" if Whop took it, or a short reason if it didn't."""
+    if not (AKEY and EXP): return "The alert key or the exp_ code is missing in Railway."
+    body = dict(experience_id=EXP, title=title, content=text)
+    if users: body["user_ids"] = users
+    try: return "" if whop("/api/v1/notifications", AKEY, body).get("success") else "Whop didn't say it went through."
+    except urllib.error.HTTPError as e:
+        try: why = json.loads(e.read(2000)).get("error", {}).get("message", "")
+        except (ValueError, AttributeError): why = ""
+        return f"Whop answered {e.code}. {why}".strip()[:300]
+    except (OSError, ValueError, AttributeError) as e: return f"Couldn't reach Whop ({type(e).__name__})."
+
+
+def alert_new():
+    """After each price check, tell members about bets that just became Worth it. Never the same bet twice."""
+    try:
+        f = W.HOME.parent / "alerts.json"
+        try: book = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError): book = dict(seen={}, day="", n=0)
+        deals, here = json.loads((W.HOME / "deals.json").read_text(encoding="utf-8"))["deals"], datetime.now()
+        if book["day"] != str(here.date()): book.update(day=str(here.date()), n=0)
+        new = [d for d in deals if d["id"] not in book["seen"]]
+        if new and ALERTS:
+            if not FROM <= here.hour < UNTIL or book["n"] >= PER_DAY: new = []   # still there later? it goes out then
+            else:
+                first = f"{new[0]['n']} ({new[0]['g']}), about {new[0]['p']:.0f}¢ on Kalshi."
+                more = f" Plus {len(new) - 1} more." if len(new) > 1 else ""
+                why = send_alert("New Worth it bet" if len(new) == 1 else f"{len(new)} new Worth it bets", first + more + " Prices move, so check it before you do anything.")
+                state["alert"] = why or "sent"
+                if why: print("Alert not sent:", why); new = []
+                else: book["n"] += 1
+        for d in new: book["seen"][d["id"]] = int(now())
+        book["seen"] = {k: t for k, t in book["seen"].items() if t > now() - 14 * 86400}
+        tmp = f.with_suffix(".new"); tmp.write_text(json.dumps(book), encoding="utf-8"); tmp.replace(f)
+    except (OSError, ValueError, KeyError, TypeError) as e: print("Alert problem:", type(e).__name__)
+
+
+def owner(user):
+    try: return bool(user) and whop(f"/api/v1/users/{urllib.parse.quote(user, safe='')}/access/{urllib.parse.quote(PRODUCT, safe='')}", WKEY).get("access_level") == "admin"
+    except (OSError, ValueError, AttributeError): return False
+
+
+def alert_page(said=""):
+    tick = lambda ok: "Yes" if ok else "Not yet"
+    return note("Phone alerts", f"{said}Alert key added: <b>{tick(AKEY)}</b><br>exp_ code added: <b>{tick(EXP)}</b><br>Turned on for members: <b>{tick(ALERTS)}</b>",
+                '<form method="post" action="/alerts"><button class="go">Send a test to just me</button></form>' if AKEY and EXP else "")
 
 
 def record():
@@ -444,11 +499,11 @@ class Page(BaseHTTPRequestHandler):
     def set_cookie(self, name, value, seconds):
         return f"{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax" + ("; Secure" if BASE.startswith("https") else "")
 
-    def reply(self, body, kind="text/html", code=200, extra=()):
+    def reply(self, body, kind="text/html", code=200, extra=(), frame=""):
         body = body.encode() if isinstance(body, str) else body
         self.send_response(code)
         for k, v in [("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store, private"), ("X-Content-Type-Options", "nosniff"),
-                     ("X-Frame-Options", "DENY"), ("Referrer-Policy", "strict-origin-when-cross-origin"), *extra]: self.send_header(k, v)
+                     ("Content-Security-Policy", frame) if frame else ("X-Frame-Options", "DENY"), ("Referrer-Policy", "strict-origin-when-cross-origin"), *extra]: self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD": self.wfile.write(body)
 
@@ -464,6 +519,11 @@ class Page(BaseHTTPRequestHandler):
         if path == "/join":  # before opening, only the owner or a member can look at it
             if PLAN and LINK and (OPEN or paid(unseal("user", self.cookie("who")))): return self.reply(join())
             return self.go(LINK) if OPEN else self.reply(note("Opening soon", "Memberships aren't on sale yet."), code=503)
+        if path.startswith("/experiences/"):  # what opens inside Whop when someone taps an alert. No picks on it.
+            return self.reply(HEAD + '<main class="w"><h2>Worth It?</h2><p>Your picks are on the Worth It? website.</p><p><a class="go" target="_blank" rel="noopener" href="/app">Open Worth It?</a></p></main></body></html>',
+                              frame="frame-ancestors https://whop.com https://*.whop.com")
+        if path == "/alerts":
+            if owner(unseal("user", self.cookie("who"))): return self.reply(alert_page())
         if path not in ("/app", "/live.json", "/deals.json"): return self.reply(note("Page not found", "That page isn't here."), code=404)
         user = unseal("user", self.cookie("who"))
         ok = paid(user)
@@ -481,6 +541,11 @@ class Page(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/logout" and self.headers.get("Origin", BASE) == BASE: return self.go("/", self.set_cookie("who", "", 0))
+        user = unseal("user", self.cookie("who"))
+        if self.path == "/alerts" and self.headers.get("Origin", "") == BASE and owner(user):
+            if now() - state.get("tested", 0) < 10: return self.reply(alert_page("Wait a few seconds, then try again.<br><br>"))
+            state["tested"] = now(); why = send_alert("Worth It? test", "If you can see this, alerts work.", [user])
+            return self.reply(alert_page(("<b>It didn't send.</b> " + html.escape(why) if why else "<b>Sent.</b> Check your phone.") + "<br><br>"))
         self.reply(note("Page not found", "That page isn't here."), code=404)
 
     def login(self):
@@ -511,7 +576,7 @@ class Page(BaseHTTPRequestHandler):
     def health(self):
         self.reply(json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"], private_storage=bool(DISK), scores_saved=state.get("scores", 0),
             games_today=len(games), live=sum(map(is_live, games.values())), prices_checked_minutes_ago=round((now() - W.REPORT.stat().st_mtime) / 60) if W.REPORT.exists() else None, price_trouble=state.get("trouble", ""),
-            whop=dict(app=APP.startswith("app_"), key=bool(WKEY), product=PRODUCT.startswith("prod_"), link=bool(LINK), plan=bool(PLAN)), open=OPEN)), "application/json")
+            whop=dict(app=APP.startswith("app_"), key=bool(WKEY), product=PRODUCT.startswith("prod_"), link=bool(LINK), plan=bool(PLAN)), alerts=dict(key=bool(AKEY), experience=bool(EXP), on=ALERTS, last=state.get("alert", "")), open=OPEN)), "application/json")
 
     def log_message(self, *a): pass
 
