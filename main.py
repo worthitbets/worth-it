@@ -578,6 +578,65 @@ def gold_guess(rows, end):
     return out
 
 
+GLOG = dict(book=None, lock=threading.Lock())
+LOCKS = (("first", 60, 180), ("late", 600, 690))   # a pick is locked in once, this many seconds after the start
+
+
+def gold_pick(live, guess):
+    """The side the page shows right now: Kalshi's live price once one side is at 60 or more, and the past before that. 1 up, 0 down, None no pick."""
+    mid = live["mid"]
+    if mid is not None and int(max(mid, 100 - mid) + 0.5) >= 60: return int(mid > 50)
+    say = guess.get("say") if guess.get("ready") else None
+    return say if say in (0, 1) else None
+
+
+def gold_book():
+    if GLOG["book"] is None:
+        try: GLOG["book"] = json.loads((W.HOME.parent / "gold_log.json").read_text())
+        except FileNotFoundError: GLOG["book"] = {}
+        except (OSError, ValueError) as e: print("Gold record not readable:", type(e).__name__); return None   # never write over a record we couldn't read
+    return GLOG["book"]
+
+
+def gold_track(d):
+    """Write down each pick once, then mark it right or wrong when Kalshi makes the result official. Nothing is ever taken out."""
+    with GLOG["lock"]:
+        book, new = gold_book(), False
+        if book is None: return
+        live, res = d.get("live"), dict(GOLD["rows"] or [])
+        if live and d.get("guess"):
+            sec, one = d["t"] - live["end"] + 900, book.get(str(live["end"]), {})
+            for name, a, b in LOCKS:
+                if a <= sec <= b and name not in one:
+                    say = gold_pick(live, d["guess"])
+                    if say is not None: one[name] = [say, live["up"] if say else live["down"]]; book[str(live["end"])] = one; new = True
+        for k in list(book)[-200:]:
+            if "up" not in book[k] and int(k) in res: book[k]["up"] = res[int(k)]; new = True
+        if new:
+            f = W.HOME.parent / "gold_log.json"; f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(".new"); tmp.write_text(json.dumps(book)); tmp.replace(f)
+
+
+def gold_score():
+    with GLOG["lock"]: done = [(int(k), v) for k, v in (gold_book() or {}).items() if "up" in v]
+    out = {}
+    for name, _, _ in LOCKS:
+        got = [(v[name][0] == v["up"], v[name][1]) for _, v in done if name in v]
+        paid_for = [(ok, c) for ok, c in got if c]
+        out[name] = dict(right=sum(ok for ok, _ in got), wrong=sum(not ok for ok, _ in got),
+                         cents=round(sum(100 * ok - c - W.fee(c) for ok, c in paid_for) / len(paid_for), 1) if len(paid_for) >= 20 else None)
+    out["since"] = min((t for t, _ in done), default=None)
+    out["last"] = [[t, v["first"][0], int(v["first"][0] == v["up"])] for t, v in sorted(done) if "first" in v][-8:][::-1]
+    return out
+
+
+def gold_watch():
+    while True:
+        try: gold_track(gold_json())
+        except Exception as e: print("Gold tracker:", type(e).__name__)
+        time.sleep(15)
+
+
 def gold_json():
     if GOLD["rows"] is None: gold_start()
     try: gold_check()
@@ -591,7 +650,7 @@ def gold_json():
     if live and live["end"] - 900 - rows[-1][0] > 4 * 3600 and not GOLD["busy"] and t - GOLD["at"] > 3600: gold_start()   # we missed some, get them all again
     if not GMIN["busy"] and not GOLD["busy"] and t - GMIN["at"] > 600: GMIN["busy"] = True; threading.Thread(target=gold_minutes, daemon=True).start()
     full = sorted({**GLIVE["soon"], **dict(rows)}.items())
-    return dict(t=t, live=live, line=GLIVE["line"] if live else [], bars=gold_bars(), last=[u for _, u in full[-8:]], early=bool(live) and live["end"] - 900 in GLIVE["soon"] and live["end"] - 900 not in dict(rows), guess=gold_guess(full, live and live["end"]))
+    return dict(t=t, live=live, line=GLIVE["line"] if live else [], bars=gold_bars(), score=gold_score(), last=[u for _, u in full[-8:]], early=bool(live) and live["end"] - 900 in GLIVE["soon"] and live["end"] - 900 not in dict(rows), guess=gold_guess(full, live and live["end"]))
 
 
 GOLD_CSS = """<style>[hidden]{display:none!important}header{padding:16px 0 26px}main{padding-top:22px}
@@ -599,7 +658,7 @@ GOLD_CSS = """<style>[hidden]{display:none!important}header{padding:16px 0 26px}
 .g{border:1px solid #e6dfcb;border-radius:18px;background:#fff;padding:22px 20px 16px}.g p{margin:0;max-width:none}footer .wide{width:min(720px,100% - 40px)}.big{white-space:nowrap;font-size:clamp(40px,14.5vw,84px);font-weight:800;line-height:1;margin:8px 0 12px;letter-spacing:-.02em}.up{color:#0b7a3b}.dn{color:#c40018}#st{display:inline-block;padding:5px 13px;border-radius:8px;font-weight:800;margin-bottom:12px!important}.s0{background:#ffd91a}.s1{background:#17120a;color:#fff}.s2{background:#0b7a3b;color:#fff}#ch{font-size:21px;font-weight:700}#svg{display:block;width:100%;height:auto;margin-top:14px}
 .k{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.k div{border:1px solid #e6dfcb;background:#fff;border-radius:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700}.k b{font-size:28px;font-weight:800}
 .b{display:grid;grid-template-columns:84px 1fr 52px;gap:12px;align-items:center;margin:0 0 14px;font-weight:700}.b s{display:block;height:20px;border-radius:6px;background:#f2ecdb;position:relative;overflow:hidden}.b s u{position:absolute;inset:0 auto 0 0;background:#ffd91a}.b s i{position:absolute;left:50%;top:0;bottom:0;border-left:2px dashed #17120a}.b span:last-child{text-align:right}
-.row{display:flex;gap:6px;margin:0 0 12px}.row i{font-style:normal;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:14px;background:#fff;border:1px solid #e6dfcb}</style>"""
+#rl li{display:grid;grid-template-columns:1fr 78px 62px;gap:10px;align-items:center;font-size:16px;padding:11px 0}#rl li b:last-child{text-align:right}.row{display:flex;gap:6px;margin:0 0 12px}.row i{font-style:normal;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:14px;background:#fff;border:1px solid #e6dfcb}</style>"""
 GOLD_JS = """<script>
 var $=function(i){return document.getElementById(i)},end=0,off=0,NS="http://www.w3.org/2000/svg";
 function put(i,t){$(i).textContent=t}
@@ -633,6 +692,13 @@ function draw(d){
  $("kal").hidden=!L||L.mid===null;
  if(L&&L.mid!==null){var p=Math.round(L.mid),u=L.mid>50,c=p>=45&&p<=55;put("kt",c?"Too close to call right now.":(u?p:100-p)+"% chance it finishes "+(u?"higher.":"lower."));chart(d.line,c?"#17120a":u?"#0b7a3b":"#c40018")}
  put("ku",L&&L.up?L.up+"\u00A2":"-");put("kd",L&&L.down?L.down+"\u00A2":"-");
+ var R=d.score,f=R.first,z=R.late,n=f.right+f.wrong,pc=function(x){return Math.round(100*x.right/(x.right+x.wrong))},mo=function(x){return x.cents===null?"":" Betting every one would have "+(x.cents>=0?"made":"lost")+" about "+Math.abs(x.cents)+"\u00A2 each after the fee."};
+ $("none").hidden=n>0;$("rec").hidden=!n;
+ if(n){put("ry",f.right);put("rn",f.wrong);
+  put("rt","Right "+pc(f)+"% of the time since "+new Date(R.since*1000).toLocaleDateString([],{month:"short",day:"numeric"})+". Each pick is locked in about 1 minute after the start, and we count every one."+mo(f));
+  put("r2",z.right+z.wrong?"With 5 minutes left: "+z.right+" right, "+z.wrong+" wrong."+(mo(z)||" Late picks are right more often, but they cost more."):"");
+  var l=$("rl");l.textContent="";R.last.forEach(function(x){var i=document.createElement("li"),a=document.createElement("span"),b=document.createElement("b"),c=document.createElement("b");
+   a.textContent=hm(x[0]-900)+" to "+hm(x[0]);b.textContent=x[1]?"\u25B2 Up":"\u25BC Down";c.textContent=x[2]?"Right":"Wrong";c.className=x[2]?"up":"dn";i.appendChild(a);i.appendChild(b);i.appendChild(c);l.appendChild(i)})}
  var B=$("bars"),ok=d.bars.filter(function(b){return b.right!==null});B.textContent="";
  ok.forEach(function(b){var r=document.createElement("div"),a=document.createElement("span"),s=document.createElement("s"),f=document.createElement("u"),i=document.createElement("i"),z=document.createElement("span");
   r.className="b";a.textContent=b.m+" min in";f.style.width=b.right+"%";z.textContent=b.right+"%";s.appendChild(f);s.appendChild(i);r.appendChild(a);r.appendChild(s);r.appendChild(z);B.appendChild(r)});
@@ -658,7 +724,7 @@ def gold_live(mine=True):
     return HEAD + GOLD_CSS + """<header><div class="w"><div class="top"><a class="logo" href="/app" style="text-decoration:none">Worth It?</a><details class="m"><summary aria-label="Menu"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 2h24M2 10h24M2 18h24"/></svg></summary><nav><a href="/app#deals">Good deals</a><a href="/app#dogs">Underdogs</a><a href="/app#games">All games</a><a href="/app#parlays">Parlays</a><a href="/gold" aria-current="page">Gold</a><a href="/app#results">Results</a><a href="/app#help">How it works</a><a href="/app#pro">Account</a></nav></details></div>
 <h1>Will gold go up or down?</h1></div></header>
 <main class="w"><div class="g"><p class="gr" style="display:flex;justify-content:space-between;gap:10px"><span id="when">Right now</span><b id="left"></b></p><p style="margin-top:12px"><b>Our pick</b></p><div class="big" id="big">...</div><p id="st" hidden></p><p id="ch">Loading.</p><p class="gr" id="pn" style="margin-top:10px"></p></div>
-<div id="more" hidden><h2>What just happened</h2><div class="row" id="last"></div><p class="gr">The last 8, newest on the right.</p>
+<div id="more" hidden><h2>Our record</h2><div id="none" class="gr">Counting starts now. The first one shows up after the next 15 minutes finish.</div><div id="rec"><div class="k" style="margin-top:0"><div>Right<b class="up" id="ry">0</b></div><div>Wrong<b class="dn" id="rn">0</b></div></div><p class="gr" id="rt" style="margin-top:12px"></p><ul id="rl"></ul><p class="gr" id="r2" style="margin-top:12px"></p></div><h2>What just happened</h2><div class="row" id="last"></div><p class="gr">The last 8, newest on the right.</p>
 <div id="kal"><h2>What Kalshi thinks</h2><p id="kt" style="margin-bottom:12px"></p><div class="k" id="k"><div>Up<b class="up" id="ku">-</b></div><div>Down<b class="dn" id="kd">-</b></div></div><svg id="svg" viewBox="0 0 376 140" role="img" aria-label="How the chance of up has moved" hidden></svg></div>
 <h2>How often Kalshi's price is right</h2><div id="bars"></div><p class="gr" id="bn"></p>
 <div id="m"><h2>Would following Kalshi make money?</h2><p id="mt"></p><p class="gr">Being right a lot isn't the same as making money. The later it gets, the more it costs to bet.</p></div>
@@ -908,6 +974,7 @@ if __name__ == "__main__":
     if KEY:
         threading.Thread(target=worker, daemon=True).start()
         threading.Thread(target=hourly, daemon=True).start()
+        threading.Thread(target=gold_watch, daemon=True).start()
     else: seed(); state["note"] = "Add ODDS_API_KEY in Railway's Variables tab"
     port = int(os.environ.get("PORT", 8080))
     print("Worth It? running on port", port)
