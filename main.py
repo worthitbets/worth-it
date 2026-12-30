@@ -34,6 +34,7 @@ import website as W
 
 KEY = os.environ.get("ODDS_API_KEY", "").strip()
 BASE = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"] if os.environ.get("RAILWAY_PUBLIC_DOMAIN") else os.environ.get("BASE", "http://localhost:8080")
+SITES = {BASE, "https://worthitbets.com", "https://worth-it-production-b8fb334f.up.railway.app"}   # every address people can use. Each one also has to be a redirect in the Whop app
 env = lambda k: os.environ.get(k, "").strip()
 WHOP = env("WHOP_API") or "https://api.whop.com"
 APP, WKEY, PRODUCT, SECRET = env("WHOP_APP_ID"), env("WHOP_API_KEY"), env("WHOP_PRODUCT_ID"), env("WHOP_CLIENT_SECRET")
@@ -626,7 +627,7 @@ def gold_score():
         out[name] = dict(right=sum(ok for ok, _ in got), wrong=sum(not ok for ok, _ in got),
                          cents=round(sum(100 * ok - c - W.fee(c) for ok, c in paid_for) / len(paid_for), 1) if len(paid_for) >= 20 else None)
     out["since"] = min((t for t, _ in done), default=None)
-    out["last"] = [[t, v["first"][0], int(v["first"][0] == v["up"])] for t, v in sorted(done) if "first" in v][-8:][::-1]
+    out["last"] = [[t, *[int(v[n][0] == v["up"]) if n in v else None for n in ("first", "late")]] for t, v in sorted(done) if "first" in v or "late" in v][-8:][::-1]
     return out
 
 
@@ -658,7 +659,7 @@ GOLD_CSS = """<style>[hidden]{display:none!important}header{padding:16px 0 26px}
 .g{border:1px solid #e6dfcb;border-radius:18px;background:#fff;padding:22px 20px 16px}.g p{margin:0;max-width:none}footer .wide{width:min(720px,100% - 40px)}.big{white-space:nowrap;font-size:clamp(40px,14.5vw,84px);font-weight:800;line-height:1;margin:8px 0 12px;letter-spacing:-.02em}.up{color:#0b7a3b}.dn{color:#c40018}#st{display:inline-block;padding:5px 13px;border-radius:8px;font-weight:800;margin-bottom:12px!important}.s0{background:#ffd91a}.s1{background:#17120a;color:#fff}.s2{background:#0b7a3b;color:#fff}#ch{font-size:21px;font-weight:700}#svg{display:block;width:100%;height:auto;margin-top:14px}
 .k{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.k div{border:1px solid #e6dfcb;background:#fff;border-radius:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700}.k b{font-size:28px;font-weight:800}
 .b{display:grid;grid-template-columns:84px 1fr 52px;gap:12px;align-items:center;margin:0 0 14px;font-weight:700}.b s{display:block;height:20px;border-radius:6px;background:#f2ecdb;position:relative;overflow:hidden}.b s u{position:absolute;inset:0 auto 0 0;background:#ffd91a}.b s i{position:absolute;left:50%;top:0;bottom:0;border-left:2px dashed #17120a}.b span:last-child{text-align:right}
-#rl li{display:grid;grid-template-columns:1fr 78px 62px;gap:10px;align-items:center;font-size:16px;padding:11px 0}#rl li b:last-child{text-align:right}.row{display:flex;gap:6px;margin:0 0 12px}.row i{font-style:normal;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:14px;background:#fff;border:1px solid #e6dfcb}</style>"""
+.sc{padding:18px 20px;margin-bottom:12px}.sc .n2{display:flex;gap:26px;font-size:21px;font-weight:700;margin:4px 0 6px}.n2 b{font-size:40px;font-weight:800;letter-spacing:-.03em}#rl li{display:grid;grid-template-columns:1fr 62px 84px;gap:10px;align-items:center;font-size:16px;padding:11px 0}#rl li>:last-child{text-align:right}.row{display:flex;gap:6px;margin:0 0 12px}.row i{font-style:normal;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:14px;background:#fff;border:1px solid #e6dfcb}</style>"""
 GOLD_JS = """<script>
 var $=function(i){return document.getElementById(i)},end=0,off=0,NS="http://www.w3.org/2000/svg";
 function put(i,t){$(i).textContent=t}
@@ -692,13 +693,12 @@ function draw(d){
  $("kal").hidden=!L||L.mid===null;
  if(L&&L.mid!==null){var p=Math.round(L.mid),u=L.mid>50,c=p>=45&&p<=55;put("kt",c?"Too close to call right now.":(u?p:100-p)+"% chance it finishes "+(u?"higher.":"lower."));chart(d.line,c?"#17120a":u?"#0b7a3b":"#c40018")}
  put("ku",L&&L.up?L.up+"\u00A2":"-");put("kd",L&&L.down?L.down+"\u00A2":"-");
- var R=d.score,f=R.first,z=R.late,n=f.right+f.wrong,pc=function(x){return Math.round(100*x.right/(x.right+x.wrong))},mo=function(x){return x.cents===null?"":" Betting every one would have "+(x.cents>=0?"made":"lost")+" about "+Math.abs(x.cents)+"\u00A2 each after the fee."};
+ var R=d.score,f=R.first,z=R.late,n=f.right+f.wrong+z.right+z.wrong,pc=function(x){return Math.round(100*x.right/(x.right+x.wrong))},mo=function(x){return x.cents===null?"":" Betting every one would have "+(x.cents>=0?"made":"lost")+" about "+Math.abs(x.cents)+"\u00A2 each after the fee."};
  $("none").hidden=n>0;$("rec").hidden=!n;
- if(n){put("ry",f.right);put("rn",f.wrong);
-  put("rt","Right "+pc(f)+"% of the time since "+new Date(R.since*1000).toLocaleDateString([],{month:"short",day:"numeric"})+". Each pick is locked in about 1 minute after the start, and we count every one."+mo(f));
-  put("r2",z.right+z.wrong?"With 5 minutes left: "+z.right+" right, "+z.wrong+" wrong."+(mo(z)||" Late picks are right more often, but they cost more."):"");
-  var l=$("rl");l.textContent="";R.last.forEach(function(x){var i=document.createElement("li"),a=document.createElement("span"),b=document.createElement("b"),c=document.createElement("b");
-   a.textContent=hm(x[0]-900)+" to "+hm(x[0]);b.textContent=x[1]?"\u25B2 Up":"\u25BC Down";c.textContent=x[2]?"Right":"Wrong";c.className=x[2]?"up":"dn";i.appendChild(a);i.appendChild(b);i.appendChild(c);l.appendChild(i)})}
+ if(n){put("ry",f.right);put("rn",f.wrong);put("ly",z.right);put("ln",z.wrong);
+  var say=function(x){return x.right+x.wrong?"Right "+pc(x)+"% of the time."+mo(x):"Nothing yet."};put("r2",say(z));put("rt",say(f));
+  put("r3","Counting since "+new Date(R.since*1000).toLocaleDateString([],{month:"short",day:"numeric"})+". We count every pick, and past results don't promise future ones.");
+  var l=$("rl");l.textContent="";[["Time","Early","5 min left"]].concat(R.last).forEach(function(x,k){var i=document.createElement("li");[k?hm(x[0]-900)+" to "+hm(x[0]):x[0],x[1],x[2]].forEach(function(v,j){var e=document.createElement(j&&k?"b":"span");e.textContent=!k||!j?v:v===null?"-":v?"Right":"Wrong";e.className=!k?"gr":j&&v!==null?(v?"up":"dn"):"";i.appendChild(e)});l.appendChild(i)})}
  var B=$("bars"),ok=d.bars.filter(function(b){return b.right!==null});B.textContent="";
  ok.forEach(function(b){var r=document.createElement("div"),a=document.createElement("span"),s=document.createElement("s"),f=document.createElement("u"),i=document.createElement("i"),z=document.createElement("span");
   r.className="b";a.textContent=b.m+" min in";f.style.width=b.right+"%";z.textContent=b.right+"%";s.appendChild(f);s.appendChild(i);r.appendChild(a);r.appendChild(s);r.appendChild(z);B.appendChild(r)});
@@ -714,9 +714,10 @@ load();setTimeout(load,2500);setInterval(load,5000);setInterval(clock,1000);
 GOLD_LINK = '<a href="/gold" onclick="event.stopPropagation()">Gold</a>'   # goes in the members' menu, right after Parlays
 
 
-def with_gold(page, show):
+def with_gold(page, show, base=BASE):
+    page = re.sub(rb'const LIVE_AT="[^"]*";', b'const LIVE_AT="' + base.encode() + b'";', page, count=1)   # live prices have to come from the same address the person is on
     spot = b'<a href="#results">Results</a>'
-    page = page.replace(b"</head>", POLISH.encode() + b"</head>", 1)
+    page = page.replace(b"</head>", (ICON_TAGS + POLISH).encode() + b"</head>", 1)
     return page.replace(spot, GOLD_LINK.encode() + spot, 1) if show else page
 
 
@@ -724,7 +725,7 @@ def gold_live(mine=True):
     return HEAD + GOLD_CSS + """<header><div class="w"><div class="top"><a class="logo" href="/app" style="text-decoration:none">Worth It?</a><details class="m"><summary aria-label="Menu"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 2h24M2 10h24M2 18h24"/></svg></summary><nav><a href="/app#deals">Good deals</a><a href="/app#dogs">Underdogs</a><a href="/app#games">All games</a><a href="/app#parlays">Parlays</a><a href="/gold" aria-current="page">Gold</a><a href="/app#results">Results</a><a href="/app#help">How it works</a><a href="/app#pro">Account</a></nav></details></div>
 <h1>Will gold go up or down?</h1></div></header>
 <main class="w"><div class="g"><p class="gr" style="display:flex;justify-content:space-between;gap:10px"><span id="when">Right now</span><b id="left"></b></p><p style="margin-top:12px"><b>Our pick</b></p><div class="big" id="big">...</div><p id="st" hidden></p><p id="ch">Loading.</p><p class="gr" id="pn" style="margin-top:10px"></p></div>
-<div id="more" hidden><h2>Our record</h2><div id="none" class="gr">Counting starts now. The first one shows up after the next 15 minutes finish.</div><div id="rec"><div class="k" style="margin-top:0"><div>Right<b class="up" id="ry">0</b></div><div>Wrong<b class="dn" id="rn">0</b></div></div><p class="gr" id="rt" style="margin-top:12px"></p><ul id="rl"></ul><p class="gr" id="r2" style="margin-top:12px"></p></div><h2>What just happened</h2><div class="row" id="last"></div><p class="gr">The last 8, newest on the right.</p>
+<div id="more" hidden><h2>Our record</h2><div id="none" class="gr">Counting starts now. The first one shows up after the next 15 minutes finish.</div><div id="rec"><div class="g sc"><p><b>With 5 minutes left</b></p><p class="n2"><span class="up"><b id="ly">0</b> right</span><span class="dn"><b id="ln">0</b> wrong</span></p><p class="gr" id="r2"></p></div><div class="g sc"><p><b>Early pick</b> <span class="gr">1 minute in</span></p><p class="n2"><span class="up"><b id="ry">0</b> right</span><span class="dn"><b id="rn">0</b> wrong</span></p><p class="gr" id="rt"></p></div><p class="gr" id="r3" style="margin-top:12px"></p><ul id="rl"></ul></div><h2>What just happened</h2><div class="row" id="last"></div><p class="gr">The last 8, newest on the right.</p>
 <div id="kal"><h2>What Kalshi thinks</h2><p id="kt" style="margin-bottom:12px"></p><div class="k" id="k"><div>Up<b class="up" id="ku">-</b></div><div>Down<b class="dn" id="kd">-</b></div></div><svg id="svg" viewBox="0 0 376 140" role="img" aria-label="How the chance of up has moved" hidden></svg></div>
 <h2>How often Kalshi's price is right</h2><div id="bars"></div><p class="gr" id="bn"></p>
 <div id="m"><h2>Would following Kalshi make money?</h2><p id="mt"></p><p class="gr">Being right a lot isn't the same as making money. The later it gets, the more it costs to bet.</p></div>
@@ -822,7 +823,9 @@ POLISH = """<style>body{background:#fffdf7;-webkit-font-smoothing:antialiased}.l
 #menu{border-bottom:1px solid #e6dfcb}#menu a{font-size:18px;font-weight:700;min-height:52px}details{border-top:1px solid #e6dfcb}.how li::before{font-weight:800}button,select,input[type=search]{border-width:1px;border-color:#cfc6ad}button[aria-pressed=true],.jump button{border-color:#ffd91a}#mb{border:0}.near button,.top{border-left:0;border-right:0;border-bottom:0}.near button{border-top-color:#eee8d8}.top{border-top:0}footer{background:none;border-top:1px solid #e6dfcb;color:#6a614e;font-size:14px}footer a{color:inherit}</style>"""
 HITS = {3, 9, 14, 22, 27, 31, 38, 45, 49, 56, 60, 67, 73, 78, 84, 91, 96}
 DOTS = "".join(f'<i class="{"h" if n in HITS else ""}"></i>' for n in range(100))
-HEAD = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Worth It?</title><meta name="description" content="See whether a Kalshi sports price looks like a good deal. Information only, 21+."><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;700;800;900&display=swap"><style>' + CSS + "</style></head><body>"
+ICON = base64.b64decode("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")
+ICON_TAGS = '<link rel="icon" type="image/png" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><meta name="apple-mobile-web-app-title" content="Worth It?">'
+HEAD = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Worth It?</title><meta name="description" content="See whether a Kalshi sports price looks like a good deal. Information only, 21+.">' + ICON_TAGS + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;700;800;900&display=swap"><style>' + CSS + "</style></head><body>"
 FOOT = '<footer><div class="w wide"><p><b>Information only, not betting advice.</b> 21+. We don\'t take bets or hold money. Nothing here is a promise, and good prices still lose a lot. If betting stops being fun, call 1-800-GAMBLER.</p><p>We keep your Whop user ID in a cookie so you stay signed in. Whop handles your payment, and we never see your card.</p><p>Not connected to Kalshi or any sportsbook.</p></div></footer></body></html>'
 
 
@@ -856,9 +859,9 @@ def locked():
                 buy + '<form method="post" action="/logout" style="margin-top:14px"><button class="in" style="background:none;border:0;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0">Sign out</button></form>')
 
 
-def join():
+def join(base=BASE):
     """The payment form, drawn by Whop inside our page. Card details go straight to Whop and never touch this server."""
-    make = json.dumps(dict(plan=PLAN, returnUrl=BASE + "/welcome"))
+    make = json.dumps(dict(plan=PLAN, returnUrl=base + "/welcome"))
     return HEAD + f'''<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It?</a><a class="in" href="/login">Sign in</a></div>
 <h1>Join for $19.99 a month</h1><p>Plus sales tax in some states. It renews every month until you cancel. You can cancel anytime. 21+ only.</p></div></header>
 <main class="w" style="padding-top:26px"><div id="checkout" style="min-height:120px"></div><p id="slow" style="margin-top:18px">Form not loading? <a href="{html.escape(LINK)}">Pay on Whop instead</a>.</p></main>
@@ -874,6 +877,11 @@ def welcome(q):
 
 class Page(BaseHTTPRequestHandler):
     server_version, sys_version, timeout = "WorthIt", "", 30
+
+    def base(self):
+        """The address this person is using, if it's one of ours."""
+        host = self.headers.get("Host", "").lower()
+        return next((s for s in SITES if s.split("//")[1] == host), BASE)
 
     def cookie(self, name):
         try: c = SimpleCookie(self.headers.get("Cookie", "")).get(name)
@@ -896,12 +904,15 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
         if path == "/": return self.reply(front())
+        if path == "/icon.png":
+            self.send_response(200); [self.send_header(k, v) for k, v in (("Content-Type", "image/png"), ("Content-Length", str(len(ICON))), ("Cache-Control", "public, max-age=86400"))]; self.end_headers()
+            return self.command == "HEAD" or self.wfile.write(ICON)
         if path == "/health": return self.health()
         if path == "/login": return self.login()
         if path == "/callback": return self.callback(dict(urllib.parse.parse_qsl(query)))
         if path == "/welcome": return self.reply(welcome(dict(urllib.parse.parse_qsl(query))))
         if path == "/join":  # before opening, only the owner or a member can look at it
-            if PLAN and LINK and (OPEN or paid(unseal("user", self.cookie("who")))): return self.reply(join())
+            if PLAN and LINK and (OPEN or paid(unseal("user", self.cookie("who")))): return self.reply(join(self.base()))
             return self.go(LINK) if OPEN else self.reply(note("Opening soon", "Memberships aren't on sale yet."), code=503)
         if path.startswith("/experiences/"):  # what opens inside Whop when someone taps an alert. No picks on it.
             return self.reply(HEAD + '<main class="w"><h2>Worth It?</h2><p>Your picks are on the Worth It? website.</p><p><a class="go" target="_blank" rel="noopener" href="/app">Open Worth It?</a></p></main></body></html>',
@@ -919,7 +930,7 @@ class Page(BaseHTTPRequestHandler):
         if path == "/app":
             if not user: return self.go("/login")
             if not ok: return self.reply(locked(), code=403)
-            try: return self.reply(with_gold(W.REPORT.read_bytes(), GOLD_TAB or boss(user)))
+            try: return self.reply(with_gold(W.REPORT.read_bytes(), GOLD_TAB or boss(user), self.base()))
             except OSError: return self.reply(note("Checking prices", "We're getting today's prices. Give it a minute and reload."), code=503)
         if not ok: return self.reply('{"error":"members only"}', "application/json", 403)
         if path == "/live.json": return self.reply(state.get("json") or b'{"t":0,"games":[]}', "application/json")
@@ -929,9 +940,9 @@ class Page(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
-        if self.path == "/logout" and self.headers.get("Origin", BASE) == BASE: return self.go("/", self.set_cookie("who", "", 0))
+        if self.path == "/logout" and self.headers.get("Origin", self.base()) == self.base(): return self.go("/", self.set_cookie("who", "", 0))
         user = unseal("user", self.cookie("who"))
-        if self.path == "/alerts" and self.headers.get("Origin", "") == BASE and owner(user):
+        if self.path == "/alerts" and self.headers.get("Origin", "") == self.base() and owner(user):
             if now() - state.get("tested", 0) < 10: return self.reply(alert_page("Wait a few seconds, then try again.<br><br>"))
             state["tested"] = now(); why = send_alert("Worth It? test", "If you can see this, alerts work.", [user])
             return self.reply(alert_page(("<b>It didn't send.</b> " + html.escape(why) if why else "<b>Sent.</b> Check your phone.") + "<br><br>"))
@@ -940,7 +951,7 @@ class Page(BaseHTTPRequestHandler):
     def login(self):
         if not (APP and WKEY and PRODUCT): return self.reply(note("Opening soon", "Sign in isn't turned on yet."), code=503)
         st, ver = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
-        ask_for = dict(response_type="code", client_id=APP, redirect_uri=BASE + "/callback", scope="openid", state=st, nonce=secrets.token_urlsafe(16),
+        ask_for = dict(response_type="code", client_id=APP, redirect_uri=self.base() + "/callback", scope="openid", state=st, nonce=secrets.token_urlsafe(16),
                        code_challenge=b64(hashlib.sha256(ver.encode()).digest()), code_challenge_method="S256")
         self.go(f"{WHOP}/oauth/authorize?" + urllib.parse.urlencode(ask_for), self.set_cookie("try", seal("try", [st, ver], 900), 900))
 
@@ -951,7 +962,7 @@ class Page(BaseHTTPRequestHandler):
         if not kept or not q.get("code") or not hmac.compare_digest(kept[0].encode(), q.get("state", "").encode()):
             return self.reply(note("That sign in expired", "It took too long, or cookies are off.", again), code=400, extra=[("Set-Cookie", clear)])
         try:
-            data = dict(grant_type="authorization_code", code=q["code"], redirect_uri=BASE + "/callback", client_id=APP, code_verifier=kept[1])
+            data = dict(grant_type="authorization_code", code=q["code"], redirect_uri=self.base() + "/callback", client_id=APP, code_verifier=kept[1])
             if SECRET: data["client_secret"] = SECRET
             user = whop("/oauth/userinfo", whop("/oauth/token", data=data)["access_token"])["sub"]
             if not re.fullmatch(r"user_[A-Za-z0-9]+", user): raise ValueError
