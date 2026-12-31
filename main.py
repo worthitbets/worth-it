@@ -376,45 +376,7 @@ def alert_page(said=""):
 
 
 # ---------- owner only: does guessing gold from past ups and downs work?
-GOLD = dict(busy=False, note="", rows=None, at=0.0, tick={}, full=False)   # tick: when a market ended -> its name on Kalshi
 NEED = 0.5175   # how often you have to be right to break even paying 50 cents plus Kalshi's fee
-
-
-def gold_add(got, done=False):
-    GOLD["rows"] = sorted({**dict(GOLD["rows"] or []), **got}.items())
-    if done:   # saved, so a restart doesn't have to read it all again
-        try:
-            f = W.HOME.parent / "gold_results.json"; f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".new")
-            tmp.write_text(json.dumps([[t, up, GOLD["tick"].get(t, "")] for t, up in GOLD["rows"]])); tmp.replace(f)
-        except OSError as e: print("Gold results not saved:", type(e).__name__)
-
-
-def gold_fetch():
-    """Every finished 15-minute gold market Kalshi will still give us, newest first. Shown as they come in: when it ended -> 1 for up or 0 for down."""
-    got, cursor, had = {}, "", set()
-    try:
-        if GOLD["rows"] is None:
-            try:
-                old = json.loads((W.HOME.parent / "gold_results.json").read_text())
-                GOLD["tick"].update({t: k for t, _, k in old}); gold_add({t: up for t, up, _ in old}); GOLD["full"] = True
-            except (OSError, ValueError, TypeError): pass
-        had = {t for t, _ in GOLD["rows"] or []} if GOLD["full"] else set()   # only trust it if we once read all the way back
-        for page in range(60):
-            q = dict(series_ticker="KXGOLD15M", status="settled", limit=1000)
-            if cursor: q["cursor"] = cursor
-            d, _ = W.get(f"{W.KALSHI}/markets?" + urllib.parse.urlencode(q))
-            new = {}
-            for m in d.get("markets", []):
-                if m.get("result") in ("yes", "no") and m.get("close_time"):
-                    t = int(W.when(m["close_time"]).timestamp()); new[t] = int(m["result"] == "yes"); GOLD["tick"][t] = m.get("ticker", "")
-            got.update(new); gold_add(new)
-            GOLD["note"] = f"{len(GOLD['rows']):,} results so far"
-            cursor = d.get("cursor") or ""
-            if not cursor or not d.get("markets") or new and sum(t in had for t in new) > 0.5 * len(new): break   # we already had the older ones
-            time.sleep(0.2)
-        GOLD.update(at=now(), note="" if GOLD["rows"] else "Kalshi didn't send back any finished gold markets."); gold_add({}, True); GOLD["full"] = bool(GOLD["rows"])
-    except (OSError, ValueError, KeyError) as e: GOLD.update(note=f"Kalshi stopped answering ({type(e).__name__}{' ' + str(e.code) if hasattr(e, 'code') else ''}). Trying again in a minute.", at=now(), rows=GOLD["rows"] or None)
-    finally: GOLD["busy"] = False
 
 
 def streak(past):
@@ -457,12 +419,12 @@ def gold_page():
     ok = [x for x in res if x[4]]
     top = f"{len(ok)} of {len(res)} ideas beat the fee so far. Send Claude a screenshot." if ok else f"None of the {len(res)} ideas beat the fee."
     lines = "".join(f'<li><b>{n}</b>Right {100 * p:.1f}% of {c:,} tries. {"Made" if m > 0 else "Lost"} about {abs(m):.1f}¢ a bet.{" <b>Passed the test</b>" if g else ""}</li>' for n, c, p, m, g in res)
-    return HEAD + f'''<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It?</a></div><h1>Gold test</h1><p><b>{top}</b></p><p>{len(rows):,} past 15-minute results, {day(rows[0][0])} to {day(rows[-1][0])}. {html.escape(GOLD["note"])}</p></div></header><main class="w" style="padding-top:24px"><p>You need to be right about 52% of the time to break even. Gold went up {100 * sum(u for _, u in rows) / len(rows):.1f}% of the time.</p><ul>{lines}</ul><p class="s">Only you can see this page. It assumes every bet costs 50¢ plus Kalshi's fee. Real prices are often higher, so real results would usually be worse. An idea only passes if it wins by more than luck can explain, in both the older and newer results.</p></main>''' + FOOT
+    return HEAD + f'''<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It<em>?</em></a></div><h1>Gold test</h1><p><b>{top}</b></p><p>{len(rows):,} past 15-minute results, {day(rows[0][0])} to {day(rows[-1][0])}. {html.escape(GOLD["note"])}</p></div></header><main class="w" style="padding-top:24px"><p>You need to be right about 52% of the time to break even. Gold went up {100 * sum(u for _, u in rows) / len(rows):.1f}% of the time.</p><ul>{lines}</ul><p class="s">Only you can see this page. It assumes every bet costs 50¢ plus Kalshi's fee. Real prices are often higher, so real results would usually be worse. An idea only passes if it wins by more than luck can explain, in both the older and newer results.</p></main>''' + FOOT
 
 
 # ---------- owner only: the live gold screen
-GLIVE, GLOCK, BOSS = dict(at=0.0, now=None, ok=0.0, end=0, line=[], soon={}), threading.Lock(), {}
-GMIN, MARKS, KEEP = dict(busy=False, at=0.0, book=None), (1, 5, 10, 13), 800   # KEEP: how many finished markets the "how often it's right" bars look at
+BOSS, ONE = {}, threading.Lock()   # ONE: read old minutes for one market at a time, to go easy on Kalshi
+MARKS, KEEP = (1, 5, 10, 13), 800   # KEEP: how many finished markets the "how often it's right" bars look at
 LOOK, ENOUGH = 3, 50   # how many past results make a pattern, and how many times we must have seen it before guessing
 
 
@@ -471,91 +433,6 @@ def boss(user):
     t, ok = BOSS.get(user, (0, False))
     if user and now() - t > 300: ok = owner(user); BOSS.clear(); BOSS[user] = (now(), ok)
     return bool(user) and ok
-
-
-def gold_start():
-    if GOLD["busy"] or now() - GOLD["at"] < 60: return
-    GOLD.update(busy=True, note="Starting"); threading.Thread(target=gold_fetch, daemon=True).start()
-
-
-def minutes(tick, end):
-    """Kalshi's price at the end of each minute of one 15-minute market: [minute, price to sell Up, price to buy Up]."""
-    d, _ = W.get(f"{W.KALSHI}/series/KXGOLD15M/markets/{urllib.parse.quote(tick, safe='')}/candlesticks?" + urllib.parse.urlencode(dict(start_ts=end - 900, end_ts=end, period_interval=1)))
-    out = []
-    for c in d.get("candlesticks") or []:
-        i = round((c["end_period_ts"] - end + 900) / 60)
-        b, a = (100 * float((c.get(k) or {}).get("close_dollars") or 0) for k in ("yes_bid", "yes_ask"))
-        if 0 < i < 15 and 0 < b < a < 100: out.append([i, round(b, 1), round(a, 1)])
-    return out
-
-
-def gold_minutes():
-    """Collect the minute-by-minute prices of the newest finished markets. Saved, so each one is only asked for once."""
-    f, bad = W.HOME.parent / "gold_minutes.json", 0
-    def save():
-        f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".new"); tmp.write_text(json.dumps(GMIN["book"])); tmp.replace(f)
-    try:
-        if GMIN["book"] is None:
-            try: GMIN["book"] = json.loads(f.read_text())
-            except (OSError, ValueError): GMIN["book"] = {}
-        want = [(t, up) for t, up in reversed(GOLD["rows"][-KEEP:]) if str(t) not in GMIN["book"] and GOLD["tick"].get(t)]
-        for n, (t, up) in enumerate(want):
-            try: GMIN["book"] = {**GMIN["book"], str(t): [up, minutes(GOLD["tick"][t], t)]}
-            except (OSError, ValueError, KeyError, TypeError) as e:
-                bad += 1; print("Gold minutes:", type(e).__name__, getattr(e, "code", ""))
-                if bad > 5: break
-                time.sleep(5)
-            if n % 50 == 49: save()
-            time.sleep(0.25)
-        for k in sorted(GMIN["book"], key=int)[:-KEEP]: GMIN["book"] = {x: v for x, v in GMIN["book"].items() if x != k}
-        save()
-    except OSError as e: print("Gold minutes:", type(e).__name__)
-    finally: GMIN.update(busy=False, at=now())
-
-
-def gold_bars():
-    """How often the side Kalshi's price leaned to ended up winning, by how far into the 15 minutes it was. And what betting it would have made."""
-    out, book = [], list((GMIN["book"] or {}).values())
-    for m in MARKS:
-        n = k = 0; cents = 0.0
-        for up, line in book:
-            here = [x for x in line if m - 2 < x[0] <= m]     # that minute, or the one before if nothing changed
-            if not here or here[-1][1] + here[-1][2] == 100: continue
-            _, b, a = here[-1]; say = b + a > 100; cost = a if say else 100 - b
-            n += 1; k += say == bool(up); cents += 100 * (say == bool(up)) - cost - W.fee(cost)
-        out.append(dict(m=m, n=n, right=round(100 * k / n) if n >= 50 else None, cents=round(cents / n, 1) if n >= 50 else None))
-    return out
-
-
-def gold_check():
-    """Ask Kalshi for the 15 minutes going on now and the last few results. It's free, and never more than once every 4 seconds."""
-    with GLOCK:
-        if now() - GLIVE["at"] < 4: return
-        GLIVE["at"] = now()
-        d, _ = W.get(f"{W.KALSHI}/markets?" + urllib.parse.urlencode(dict(series_ticker="KXGOLD15M", min_close_ts=int(now()) - 4 * 3600, limit=1000)))
-        t, new, live, soon = now(), {}, None, {}
-        for m in d.get("markets", []):
-            end = W.when(m["close_time"]).timestamp()
-            if m.get("result") in ("yes", "no"): new[int(end)] = int(m["result"] == "yes"); GOLD["tick"][int(end)] = m.get("ticker", "")
-            elif end <= t:   # just ended, not official yet. Go with whichever side the last price leaned to until the real result comes in
-                p = 100 * float(m.get("last_price_dollars") or 0)
-                if GLIVE["end"] == int(end) and GLIVE["line"] and GLIVE["line"][-1][0] > 780: p = GLIVE["line"][-1][1]   # what we saw ourselves near the end
-                if int(end) in GLIVE["soon"]: soon[int(end)] = GLIVE["soon"][int(end)]
-                elif 0 < p < 100 and p != 50: soon[int(end)] = int(p > 50)
-            elif t < end <= t + 960 and (live is None or end < live["end"]):
-                bid, up, down = (100 * float(m.get(k) or 0) for k in ("yes_bid_dollars", "yes_ask_dollars", "no_ask_dollars"))
-                if not down and bid: down = 100 - bid
-                ok = bid and 1 <= up <= 99
-                live = dict(end=int(end), tick=m.get("ticker", ""), up=round(up) if ok else None, down=round(down) if ok and 1 <= down <= 99 else None, mid=round((bid + up) / 2, 1) if ok else None)
-        if live:   # the line on the chart. A new 15 minutes starts by asking Kalshi for the part we missed
-            if GLIVE["end"] != live["end"]:
-                try: line = [[60 * i, round((b + a) / 2, 1)] for i, b, a in minutes(live["tick"], live["end"])]
-                except (OSError, ValueError, KeyError, TypeError): line = []
-                GLIVE.update(end=live["end"], line=line)
-            sec = round(t - live["end"] + 900)
-            if live["mid"] is not None and sec >= 0: GLIVE["line"] = [x for x in GLIVE["line"] if x[0] < sec][-400:] + [[sec, live["mid"]]]
-        GLIVE.update(now=live, ok=t, soon=soon)
-        if GOLD["rows"] and new: GOLD["rows"] = sorted({**dict(GOLD["rows"]), **new}.items())
 
 
 def gold_guess(rows, end):
@@ -579,7 +456,6 @@ def gold_guess(rows, end):
     return out
 
 
-GLOG = dict(book=None, lock=threading.Lock())
 LOCKS = (("first", 60, 180), ("late", 600, 690))   # a pick is locked in once, this many seconds after the start
 
 
@@ -591,146 +467,396 @@ def gold_pick(live, guess):
     return say if say in (0, 1) else None
 
 
-def gold_book():
-    if GLOG["book"] is None:
-        try: GLOG["book"] = json.loads((W.HOME.parent / "gold_log.json").read_text())
-        except FileNotFoundError: GLOG["book"] = {}
-        except (OSError, ValueError) as e: print("Gold record not readable:", type(e).__name__); return None   # never write over a record we couldn't read
-    return GLOG["book"]
+class Market:
+    """One thing Kalshi runs 15-minute up or down rounds on. Each keeps its own results, prices and right and wrong count."""
+    def __init__(self, key, series, name, the):
+        self.key, self.series, self.name, self.the, self.sum = key, series, name, the, None
+        self.GOLD = dict(busy=False, note="", rows=None, at=0.0, tick={}, full=False)   # tick: when a market ended -> its name on Kalshi
+        self.GLIVE, self.GLOCK = dict(at=0.0, now=None, ok=0.0, end=0, line=[], soon={}), threading.Lock()
+        self.GMIN, self.GLOG = dict(busy=False, at=0.0, book=None), dict(book=None, lock=threading.Lock())
+
+    def on(self):
+        """Is a round going on right now?"""
+        x = self.GLIVE["now"]
+        return x if x and x["end"] > now() and now() - self.GLIVE["ok"] < 120 else None
+
+    def ticket(self):
+        """The newest finished round we made a call on with 5 minutes left."""
+        with self.GLOG["lock"]: done = [(int(k), v) for k, v in (self.gold_book() or {}).items() if "up" in v and "late" in v]
+        if not done: return None
+        t, v = max(done, key=lambda x: x[0])
+        return dict(end=t, say=v["late"][0], cost=v["late"][1], up=v["up"])
+
+    def round(self):
+        """The newest finished round we have minute prices for: when it ended, how it finished, and the line."""
+        try: got = [(int(k), v) for k, v in list((self.GMIN["book"] or {}).items()) if len(v[1]) >= 8]
+        except (ValueError, TypeError, IndexError): return None
+        if not got: return None
+        t, (up, line) = max(got, key=lambda x: x[0])
+        return t, up, [[60 * i, (b + a) / 2] for i, b, a in line]
+
+    def brief(self):
+        """The little button at the top of the page: open or closed, and which way we're leaning."""
+        live, x = self.on(), self.sum
+        return dict(m=self.key, on=bool(live), say=x[1] if live and x and x[0] == live["end"] else None)
+
+    def gold_add(self, got, done=False):
+        self.GOLD["rows"] = sorted({**dict(self.GOLD["rows"] or []), **got}.items())
+        if done:   # saved, so a restart doesn't have to read it all again
+            try:
+                f = W.HOME.parent / f"{self.key}_results.json"; f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".new")
+                tmp.write_text(json.dumps([[t, up, self.GOLD["tick"].get(t, "")] for t, up in self.GOLD["rows"]])); tmp.replace(f)
+            except OSError as e: print("Gold results not saved:", type(e).__name__)
+
+    def gold_fetch(self):
+        """Every finished 15-minute gold market Kalshi will still give us, newest first. Shown as they come in: when it ended -> 1 for up or 0 for down."""
+        got, cursor, had = {}, "", set()
+        try:
+            if self.GOLD["rows"] is None:
+                try:
+                    old = json.loads((W.HOME.parent / f"{self.key}_results.json").read_text())
+                    self.GOLD["tick"].update({t: k for t, _, k in old}); self.gold_add({t: up for t, up, _ in old}); self.GOLD["full"] = True
+                except (OSError, ValueError, TypeError): pass
+            had = {t for t, _ in self.GOLD["rows"] or []} if self.GOLD["full"] else set()   # only trust it if we once read all the way back
+            for page in range(60):
+                q = dict(series_ticker=self.series, status="settled", limit=1000)
+                if cursor: q["cursor"] = cursor
+                d, _ = W.get(f"{W.KALSHI}/markets?" + urllib.parse.urlencode(q))
+                new = {}
+                for m in d.get("markets", []):
+                    if m.get("result") in ("yes", "no") and m.get("close_time"):
+                        t = int(W.when(m["close_time"]).timestamp()); new[t] = int(m["result"] == "yes"); self.GOLD["tick"][t] = m.get("ticker", "")
+                got.update(new); self.gold_add(new)
+                self.GOLD["note"] = f"{len(self.GOLD['rows']):,} results so far"
+                cursor = d.get("cursor") or ""
+                if not cursor or not d.get("markets") or new and sum(t in had for t in new) > 0.5 * len(new): break   # we already had the older ones
+                time.sleep(0.2)
+            self.GOLD.update(at=now(), note="" if self.GOLD["rows"] else f"Kalshi didn't send back any finished {self.key} markets."); self.gold_add({}, True); self.GOLD["full"] = bool(self.GOLD["rows"])
+        except (OSError, ValueError, KeyError) as e: self.GOLD.update(note=f"Kalshi stopped answering ({type(e).__name__}{' ' + str(e.code) if hasattr(e, 'code') else ''}). Trying again in a minute.", at=now(), rows=self.GOLD["rows"] or None)
+        finally: self.GOLD["busy"] = False
+
+    def gold_start(self):
+        if self.GOLD["busy"] or now() - self.GOLD["at"] < 60: return
+        self.GOLD.update(busy=True, note="Starting"); threading.Thread(target=self.gold_fetch, daemon=True).start()
+
+    def minutes(self, tick, end):
+        """Kalshi's price at the end of each minute of one 15-minute market: [minute, price to sell Up, price to buy Up]."""
+        d, _ = W.get(f"{W.KALSHI}/series/{self.series}/markets/{urllib.parse.quote(tick, safe='')}/candlesticks?" + urllib.parse.urlencode(dict(start_ts=end - 900, end_ts=end, period_interval=1)))
+        out = []
+        for c in d.get("candlesticks") or []:
+            i = round((c["end_period_ts"] - end + 900) / 60)
+            b, a = (100 * float((c.get(k) or {}).get("close_dollars") or 0) for k in ("yes_bid", "yes_ask"))
+            if 0 < i < 15 and 0 < b < a < 100: out.append([i, round(b, 1), round(a, 1)])
+        return out
+
+    def gold_minutes(self):
+        """Collect the minute-by-minute prices of the newest finished markets. Saved, so each one is only asked for once."""
+        f, bad = W.HOME.parent / f"{self.key}_minutes.json", 0
+        ONE.acquire()
+        def save():
+            f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".new"); tmp.write_text(json.dumps(self.GMIN["book"])); tmp.replace(f)
+        try:
+            if self.GMIN["book"] is None:
+                try: self.GMIN["book"] = json.loads(f.read_text())
+                except (OSError, ValueError): self.GMIN["book"] = {}
+            want = [(t, up) for t, up in reversed(self.GOLD["rows"][-KEEP:]) if str(t) not in self.GMIN["book"] and self.GOLD["tick"].get(t)]
+            for n, (t, up) in enumerate(want):
+                try: self.GMIN["book"] = {**self.GMIN["book"], str(t): [up, self.minutes(self.GOLD["tick"][t], t)]}
+                except (OSError, ValueError, KeyError, TypeError) as e:
+                    bad += 1; print("Gold minutes:", type(e).__name__, getattr(e, "code", ""))
+                    if bad > 5: break
+                    time.sleep(5)
+                if n % 50 == 49: save()
+                time.sleep(0.25)
+            for k in sorted(self.GMIN["book"], key=int)[:-KEEP]: self.GMIN["book"] = {x: v for x, v in self.GMIN["book"].items() if x != k}
+            save()
+        except OSError as e: print("Gold minutes:", type(e).__name__)
+        finally: self.GMIN.update(busy=False, at=now()); ONE.release()
+
+    def gold_bars(self):
+        """How often the side Kalshi's price leaned to ended up winning, by how far into the 15 minutes it was. And what betting it would have made."""
+        out, book = [], list((self.GMIN["book"] or {}).values())
+        for m in MARKS:
+            n = k = 0; cents = 0.0
+            for up, line in book:
+                here = [x for x in line if m - 2 < x[0] <= m]     # that minute, or the one before if nothing changed
+                if not here or here[-1][1] + here[-1][2] == 100: continue
+                _, b, a = here[-1]; say = b + a > 100; cost = a if say else 100 - b
+                n += 1; k += say == bool(up); cents += 100 * (say == bool(up)) - cost - W.fee(cost)
+            out.append(dict(m=m, n=n, right=round(100 * k / n) if n >= 50 else None, cents=round(cents / n, 1) if n >= 50 else None))
+        return out
+
+    def gold_check(self):
+        """Ask Kalshi for the 15 minutes going on now and the last few results. It's free, and never more than once every 4 seconds."""
+        with self.GLOCK:
+            if now() - self.GLIVE["at"] < 4: return
+            self.GLIVE["at"] = now()
+            d, _ = W.get(f"{W.KALSHI}/markets?" + urllib.parse.urlencode(dict(series_ticker=self.series, min_close_ts=int(now()) - 4 * 3600, limit=1000)))
+            t, new, live, soon = now(), {}, None, {}
+            for m in d.get("markets", []):
+                end = W.when(m["close_time"]).timestamp()
+                if m.get("result") in ("yes", "no"): new[int(end)] = int(m["result"] == "yes"); self.GOLD["tick"][int(end)] = m.get("ticker", "")
+                elif end <= t:   # just ended, not official yet. Go with whichever side the last price leaned to until the real result comes in
+                    p = 100 * float(m.get("last_price_dollars") or 0)
+                    if self.GLIVE["end"] == int(end) and self.GLIVE["line"] and self.GLIVE["line"][-1][0] > 780: p = self.GLIVE["line"][-1][1]   # what we saw ourselves near the end
+                    if int(end) in self.GLIVE["soon"]: soon[int(end)] = self.GLIVE["soon"][int(end)]
+                    elif 0 < p < 100 and p != 50: soon[int(end)] = int(p > 50)
+                elif t < end <= t + 960 and (live is None or end < live["end"]):
+                    bid, up, down = (100 * float(m.get(k) or 0) for k in ("yes_bid_dollars", "yes_ask_dollars", "no_ask_dollars"))
+                    if not down and bid: down = 100 - bid
+                    ok = bid and 1 <= up <= 99
+                    live = dict(end=int(end), tick=m.get("ticker", ""), up=round(up) if ok else None, down=round(down) if ok and 1 <= down <= 99 else None, mid=round((bid + up) / 2, 1) if ok else None)
+            if live:   # the line on the chart. A new 15 minutes starts by asking Kalshi for the part we missed
+                if self.GLIVE["end"] != live["end"]:
+                    try: line = [[60 * i, round((b + a) / 2, 1)] for i, b, a in self.minutes(live["tick"], live["end"])]
+                    except (OSError, ValueError, KeyError, TypeError): line = []
+                    self.GLIVE.update(end=live["end"], line=line)
+                sec = round(t - live["end"] + 900)
+                if live["mid"] is not None and sec >= 0: self.GLIVE["line"] = [x for x in self.GLIVE["line"] if x[0] < sec][-400:] + [[sec, live["mid"]]]
+            self.GLIVE.update(now=live, ok=t, soon=soon)
+            if self.GOLD["rows"] and new: self.GOLD["rows"] = sorted({**dict(self.GOLD["rows"]), **new}.items())
+
+    def gold_book(self):
+        if self.GLOG["book"] is None:
+            try: self.GLOG["book"] = json.loads((W.HOME.parent / f"{self.key}_log.json").read_text())
+            except FileNotFoundError: self.GLOG["book"] = {}
+            except (OSError, ValueError) as e: print("Gold record not readable:", type(e).__name__); return None   # never write over a record we couldn't read
+        return self.GLOG["book"]
+
+    def gold_track(self, d):
+        """Write down each pick once, then mark it right or wrong when Kalshi makes the result official. Nothing is ever taken out."""
+        with self.GLOG["lock"]:
+            book, new = self.gold_book(), False
+            if book is None: return
+            live, res = d.get("live"), dict(self.GOLD["rows"] or [])
+            if live and d.get("guess"):
+                sec, one = d["t"] - live["end"] + 900, book.get(str(live["end"]), {})
+                for name, a, b in LOCKS:
+                    if a <= sec <= b and name not in one:
+                        say = gold_pick(live, d["guess"])
+                        if say is not None: one[name] = [say, live["up"] if say else live["down"]]; book[str(live["end"])] = one; new = True
+            for k in list(book)[-200:]:
+                if "up" not in book[k] and int(k) in res: book[k]["up"] = res[int(k)]; new = True
+            if new:
+                f = W.HOME.parent / f"{self.key}_log.json"; f.parent.mkdir(parents=True, exist_ok=True)
+                tmp = f.with_suffix(".new"); tmp.write_text(json.dumps(book)); tmp.replace(f)
+
+    def gold_score(self):
+        with self.GLOG["lock"]: done = [(int(k), v) for k, v in (self.gold_book() or {}).items() if "up" in v]
+        out = {}
+        for name, _, _ in LOCKS:
+            got = [(v[name][0] == v["up"], v[name][1]) for _, v in done if name in v]
+            paid_for = [(ok, c) for ok, c in got if c]
+            out[name] = dict(right=sum(ok for ok, _ in got), wrong=sum(not ok for ok, _ in got),
+                             cents=round(sum(100 * ok - c - W.fee(c) for ok, c in paid_for) / len(paid_for), 1) if len(paid_for) >= 20 else None)
+        out["since"] = min((t for t, _ in done), default=None)
+        out["last"] = [[t, *[int(v[n][0] == v["up"]) if n in v else None for n in ("first", "late")]] for t, v in sorted(done) if "first" in v or "late" in v][-8:][::-1]
+        return out
+
+    def gold_json(self):
+        if self.GOLD["rows"] is None: self.gold_start()
+        try: self.gold_check()
+        except (OSError, ValueError, KeyError, TypeError) as e: print("Gold check failed:", type(e).__name__)
+        rows, t = self.GOLD["rows"], now()
+        if not rows or len(rows) < 200:
+            return dict(t=t, wait=self.GOLD["note"] if not self.GOLD["busy"] and self.GOLD["note"] else "Getting past results from Kalshi." if self.GOLD["busy"] or not rows else "Kalshi didn't send enough past results yet.")
+        if t - self.GLIVE["ok"] > 60: return dict(t=t, wait="Can't reach Kalshi right now. Trying again.")
+        live = self.GLIVE["now"]
+        if live and live["end"] <= t: live = None
+        if live and live["end"] - 900 - rows[-1][0] > 4 * 3600 and not self.GOLD["busy"] and t - self.GOLD["at"] > 3600: self.gold_start()   # we missed some, get them all again
+        if not self.GMIN["busy"] and not self.GOLD["busy"] and t - self.GMIN["at"] > 600: self.GMIN["busy"] = True; threading.Thread(target=self.gold_minutes, daemon=True).start()
+        full = sorted({**self.GLIVE["soon"], **dict(rows)}.items())
+        return dict(t=t, live=live, line=self.GLIVE["line"] if live else [], bars=self.gold_bars(), score=self.gold_score(), last=[u for _, u in full[-8:]], early=bool(live) and live["end"] - 900 in self.GLIVE["soon"] and live["end"] - 900 not in dict(rows), guess=gold_guess(full, live and live["end"]))
 
 
-def gold_track(d):
-    """Write down each pick once, then mark it right or wrong when Kalshi makes the result official. Nothing is ever taken out."""
-    with GLOG["lock"]:
-        book, new = gold_book(), False
-        if book is None: return
-        live, res = d.get("live"), dict(GOLD["rows"] or [])
-        if live and d.get("guess"):
-            sec, one = d["t"] - live["end"] + 900, book.get(str(live["end"]), {})
-            for name, a, b in LOCKS:
-                if a <= sec <= b and name not in one:
-                    say = gold_pick(live, d["guess"])
-                    if say is not None: one[name] = [say, live["up"] if say else live["down"]]; book[str(live["end"])] = one; new = True
-        for k in list(book)[-200:]:
-            if "up" not in book[k] and int(k) in res: book[k]["up"] = res[int(k)]; new = True
-        if new:
-            f = W.HOME.parent / "gold_log.json"; f.parent.mkdir(parents=True, exist_ok=True)
-            tmp = f.with_suffix(".new"); tmp.write_text(json.dumps(book)); tmp.replace(f)
+MARKETS = {k: Market(k, *x) for k, x in dict(gold=("KXGOLD15M", "Gold", "gold"), silver=("KXSILVER15M", "Silver", "silver"), oil=("KXWTI15M", "Oil", "oil"),
+    sp=("KXINX15M", "S&P 500", "the S&P 500"), gas=("KXNATGAS15M", "Natural gas", "natural gas"), copper=("KXCOPPER15M", "Copper", "copper")).items()}
+GOLD, GLIVE, GMIN, GLOG = (getattr(MARKETS["gold"], x) for x in ("GOLD", "GLIVE", "GMIN", "GLOG"))
+gold_fetch, gold_json, gold_score = MARKETS["gold"].gold_fetch, MARKETS["gold"].gold_json, MARKETS["gold"].gold_score
 
 
-def gold_score():
-    with GLOG["lock"]: done = [(int(k), v) for k, v in (gold_book() or {}).items() if "up" in v]
-    out = {}
-    for name, _, _ in LOCKS:
-        got = [(v[name][0] == v["up"], v[name][1]) for _, v in done if name in v]
-        paid_for = [(ok, c) for ok, c in got if c]
-        out[name] = dict(right=sum(ok for ok, _ in got), wrong=sum(not ok for ok, _ in got),
-                         cents=round(sum(100 * ok - c - W.fee(c) for ok, c in paid_for) / len(paid_for), 1) if len(paid_for) >= 20 else None)
-    out["since"] = min((t for t, _ in done), default=None)
-    out["last"] = [[t, *[int(v[n][0] == v["up"]) if n in v else None for n in ("first", "late")]] for t, v in sorted(done) if "first" in v or "late" in v][-8:][::-1]
-    return out
-
-
-def gold_watch():
+def gold_watch(m, late=0):
+    time.sleep(late)   # so they don't all ask Kalshi at once when the site starts
     while True:
-        try: gold_track(gold_json())
-        except Exception as e: print("Gold tracker:", type(e).__name__)
+        try:
+            d = m.gold_json(); m.gold_track(d)
+            m.sum = (d["live"]["end"], gold_pick(d["live"], d["guess"])) if d.get("live") else None
+        except Exception as e: print(m.key, "tracker:", type(e).__name__)
         time.sleep(15)
 
 
-def gold_json():
-    if GOLD["rows"] is None: gold_start()
-    try: gold_check()
-    except (OSError, ValueError, KeyError, TypeError) as e: print("Gold check failed:", type(e).__name__)
-    rows, t = GOLD["rows"], now()
-    if not rows or len(rows) < 200:
-        return dict(t=t, wait=GOLD["note"] if not GOLD["busy"] and GOLD["note"] else "Getting past results from Kalshi." if GOLD["busy"] or not rows else "Kalshi didn't send enough past results yet.")
-    if t - GLIVE["ok"] > 60: return dict(t=t, wait="Can't reach Kalshi right now. Trying again.")
-    live = GLIVE["now"]
-    if live and live["end"] <= t: live = None
-    if live and live["end"] - 900 - rows[-1][0] > 4 * 3600 and not GOLD["busy"] and t - GOLD["at"] > 3600: gold_start()   # we missed some, get them all again
-    if not GMIN["busy"] and not GOLD["busy"] and t - GMIN["at"] > 600: GMIN["busy"] = True; threading.Thread(target=gold_minutes, daemon=True).start()
-    full = sorted({**GLIVE["soon"], **dict(rows)}.items())
-    return dict(t=t, live=live, line=GLIVE["line"] if live else [], bars=gold_bars(), score=gold_score(), last=[u for _, u in full[-8:]], early=bool(live) and live["end"] - 900 in GLIVE["soon"] and live["end"] - 900 not in dict(rows), guess=gold_guess(full, live and live["end"]))
+DOTF = {"0": "01110100011001110101110011000101110", "1": "00100011000010000100001000010001110", "2": "01110100010000100110010001000011111", "3": "11110000010000101110000010000111110", "4": "00010001100101010010111110001000010", "5": "11111100001111000001000011000101110", "6": "01110100001111010001100011000101110", "7": "11111000010001000100010000100001000", "8": "01110100011000101110100011000101110", "9": "01110100011000101111000010000101110", "R": "11110100011000111110101001001010001", "I": "01110001000010000100001000010001110", "G": "01110100011000010111100011000101110", "H": "10001100011000111111100011000110001", "T": "11111001000010000100001000010000100", "W": "10001100011000110101101011101110001", "O": "01110100011000110001100011000101110", "N": "10001110011010110011100011000110001"}
+UI = """<script>
+var DF=""" + json.dumps(DOTF) + """;
+function dots(t,s){var x=0,o="";t.split("").forEach(function(c){if(c==":"){[2,4].forEach(function(y){o+='<circle cx="'+(x+.5)*s+'" cy="'+(y+.5)*s+'" r="'+s*.42+'"/>'});x+=2;return}(DF[c]||"").split("").forEach(function(v,i){if(v=="1")o+='<circle cx="'+(x+i%5+.5)*s+'" cy="'+((i/5|0)+.5)*s+'" r="'+s*.42+'"/>'});x+=6});return'<svg width="'+(x-1)*s+'" height="'+7*s+'" aria-hidden="true">'+o+"</svg>"}
+function roll(e,t){var n=e.children.length==t.length,k=t.replace(/[0-9]/g,"0");if(!n||e.dataset.k!=k){e.dataset.k=k;e.innerHTML=t.split("").map(function(c){return/[0-9]/.test(c)?'<s class="d"><u>'+"0123456789".split("").map(function(i){return"<i>"+i+"</i>"}).join("")+"</u></s>":'<s class="'+(/[:.,]/.test(c)?"n":c=="%"?"w":"")+'">'+c+"</s>"}).join("")}t.split("").forEach(function(c,i){if(/[0-9]/.test(c))e.children[i].firstChild.style.transform="translateY(-"+c+"em)"});e.setAttribute("role","img");e.setAttribute("aria-label",t)}
+function usd(n){return"$"+(n>=100||Math.abs(n-Math.round(n))<.005?Math.round(n).toLocaleString("en-US"):n.toFixed(2))}
+// what a live parlay is worth right now, next to what they're offering for it
+function cashout(pay,offer,ps){var p=ps.reduce(function(a,b){return a*b/100},1),w=pay*p,d=offer-w,c="",t;
+ if(offer>=pay)t="That's as much as it pays if it hits. Check your numbers.";
+ else if(d>w*.03){t="Good offer. "+usd(d)+" more than it's worth.";c="hi"}
+ else if(d>=-w*.03){t="That's a fair offer.";c="hi"}
+ else{t=(d>-w*.1?"A little low. ":"Low offer. ")+usd(-d)+" less than it's worth.";c="lo"}
+ var h=Math.round(p*100);return{w:w,t:t,c:c,r:(p<.01?"Less than 1 time in 100":"About "+h+(h==1?" time":" times")+" in 100")+" you'd get "+usd(pay)+". The rest of the time you'd get nothing."}}
+function showcash(b,x){roll(b.querySelector(".num"),x?usd(x.w):"$0");var v=b.querySelector(".v");v.className="v "+(x?x.c:"");v.textContent=x?x.t:"Fill in the boxes and we'll check it.";b.querySelector(".odds").textContent=x?x.r:""}
+</script>"""
+CASH_RES = '<div class="res" aria-live="polite"><p>Worth right now, about</p><div class="num" style="margin-top:6px">$0</div><p class="v"></p><p class="odds"></p></div>'
 
 
-GOLD_CSS = """<style>[hidden]{display:none!important}header{padding:16px 0 26px}main{padding-top:22px}
-.t{display:flex;justify-content:space-between;align-items:center;padding:18px 0 4px}.t{padding-bottom:0;position:relative}.m nav a[aria-current]{color:#d9001b}#left{color:#17120a;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}.gr{color:#5a5140;font-size:16px}h1{font-size:34px;margin:16px 0 0}main h2,main h2:not(:first-child){font-size:26px;margin:48px 0 14px}
-.g{border:1px solid #e6dfcb;border-radius:18px;background:#fff;padding:22px 20px 16px}.g p{margin:0;max-width:none}footer .wide{width:min(720px,100% - 40px)}.big{white-space:nowrap;font-size:clamp(40px,14.5vw,84px);font-weight:800;line-height:1;margin:8px 0 12px;letter-spacing:-.02em}.up{color:#0b7a3b}.dn{color:#c40018}#st{display:inline-block;padding:5px 13px;border-radius:8px;font-weight:800;margin-bottom:12px!important}.s0{background:#ffd91a}.s1{background:#17120a;color:#fff}.s2{background:#0b7a3b;color:#fff}#ch{font-size:21px;font-weight:700}#svg{display:block;width:100%;height:auto;margin-top:14px}
-.k{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.k div{border:1px solid #e6dfcb;background:#fff;border-radius:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700}.k b{font-size:28px;font-weight:800}
-.b{display:grid;grid-template-columns:84px 1fr 52px;gap:12px;align-items:center;margin:0 0 14px;font-weight:700}.b s{display:block;height:20px;border-radius:6px;background:#f2ecdb;position:relative;overflow:hidden}.b s u{position:absolute;inset:0 auto 0 0;background:#ffd91a}.b s i{position:absolute;left:50%;top:0;bottom:0;border-left:2px dashed #17120a}.b span:last-child{text-align:right}
-.sc{padding:18px 20px;margin-bottom:12px}.sc .n2{display:flex;gap:26px;font-size:21px;font-weight:700;margin:4px 0 6px}.n2 b{font-size:40px;font-weight:800;letter-spacing:-.03em}#rl li{display:grid;grid-template-columns:1fr 62px 84px;gap:10px;align-items:center;font-size:16px;padding:11px 0}#rl li>:last-child{text-align:right}.row{display:flex;gap:6px;margin:0 0 12px}.row i{font-style:normal;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:14px;background:#fff;border:1px solid #e6dfcb}</style>"""
+GOLD_CSS = """<style>[hidden]{display:none!important}main{padding-top:0}.m nav a[aria-current]{color:var(--a)}.gr{color:var(--mut);font-size:16px}main h2,main h2:not(:first-child){font-size:25px;margin:56px 0 14px}.up{color:var(--ok)}.dn{color:var(--no)}header h1{font-size:18px;letter-spacing:-.01em;margin:28px 0 0;line-height:1.35}
+.mk{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:20px 0 0}.mk button{font:inherit;color:inherit;background:none;border:1px solid rgba(255,240,255,.3);border-radius:20px;min-height:60px;padding:7px 4px;cursor:pointer;line-height:1.3;font-size:16px}.mk b,.mk span{display:block}.mk span{font-size:14px;font-weight:700;color:var(--mut)}.mk [aria-pressed=true]{background:#fff;color:var(--on);border-color:#fff}.mk [aria-pressed=true] span{color:#6b5479}
+.top2{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:6px}#num{font-size:clamp(96px,30vw,150px);letter-spacing:-.02em;margin-left:-4px}.ck{text-align:right;padding-bottom:12px;color:var(--a)}.ck svg{margin-left:auto}.ck p{color:var(--mut);font-size:15px;margin-top:7px}#svg{display:block;width:100vw;max-width:none;margin:22px 0 0 calc(50% - 50vw);height:auto;max-height:340px;overflow:visible}.say{margin-top:22px}.big{display:inline;font-size:38px;font-weight:700;letter-spacing:-.04em;line-height:1.1;margin-right:12px}#st{display:inline-block;padding:4px 14px;border-radius:999px;font-weight:700;font-size:15px;vertical-align:7px}.s0{background:var(--trk)}.s1{border:1px solid var(--ink)}.s2{background:var(--a);color:var(--on)}#ch{font-size:20px;font-weight:700;margin-top:10px}
+.tick{margin-top:52px;padding:0}.tick>div{padding:20px}.tick .rw{display:flex;justify-content:space-between;gap:14px;align-items:flex-end}.tick .t2{border-top:2px dashed var(--line);margin:0 20px;padding:20px 0;display:flex;justify-content:space-between;align-items:center;gap:14px}.tick .bg{font-size:31px;font-weight:700;letter-spacing:-.035em;line-height:1.2}.tick button{font:inherit;font-weight:700;border:0;border-radius:999px;background:#fff;color:var(--on);min-height:46px;padding:0 20px;cursor:pointer}
+.g,.k div{background:var(--card);border:1px solid var(--line);border-radius:22px}.g{padding:18px 20px;margin-bottom:12px}.g p{margin:0;max-width:none}.k{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.k div{padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700}.k b,.n2 b{font-family:"Roboto Condensed",Roboto,sans-serif;font-stretch:75%;font-weight:600;line-height:1}.k b{font-size:32px}
+.b{display:grid;grid-template-columns:84px 1fr 56px;gap:12px;align-items:center;margin:0 0 14px;font-weight:700}.b s{display:block;height:10px;border-radius:9px;background:var(--trk);position:relative;overflow:hidden}.b s u{position:absolute;inset:0 auto 0 0;background:var(--a)}.b s i{position:absolute;left:50%;top:0;bottom:0;border-left:2px dashed var(--bg)}.b span:last-child{text-align:right}
+.sc .n2{display:flex;gap:26px;font-size:19px;font-weight:700;margin:6px 0 8px;align-items:baseline}.n2 b{font-size:50px}#rl li{display:grid;grid-template-columns:1fr 62px 84px;gap:10px;align-items:center;font-size:16px;padding:11px 0}#rl li>:last-child{text-align:right}.row{display:flex;gap:7px;margin:0 0 12px}.row i{font-style:normal;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:13px;background:var(--card);border:1px solid var(--line)}@media(min-width:860px){.mk{grid-template-columns:repeat(6,1fr)}#svg{width:100%;margin-left:0}}</style>"""
 GOLD_JS = """<script>
-var $=function(i){return document.getElementById(i)},end=0,off=0,NS="http://www.w3.org/2000/svg";
+var N=@@N@@,M=new URLSearchParams(location.search).get("m"),$=function(i){return document.getElementById(i)},end=0,off=0,TK=null,SC=null,NS="http://www.w3.org/2000/svg";if(!N[M])M="gold";
+function the(){return N[M][1]}
+function name(){[].forEach.call($("mk").children,function(b){b.setAttribute("aria-pressed",b.dataset.m==M)})}
+function pills(A){A.forEach(function(x){var s=$("mk").querySelector('[data-m="'+x.m+'"] span');s.textContent=!x.on?"Closed":x.say===1?"Higher":x.say===0?"Lower":"Open"})}
+function lbl(w){put("ask",end?"Chance "+the()+" finishes "+w:N[M][0]+", right now")}
+$("mk").onclick=function(e){var b=e.target.closest("button");if(!b||b.dataset.m==M)return;M=b.dataset.m;history.replaceState(null,"",M=="gold"?"/gold":"/gold?m="+M);name();end=0;lbl("");$("more").hidden=true;$("svg").textContent="";roll($("num"),"--");put("pn","");big("...","Loading.");clock();load()};
 function put(i,t){$(i).textContent=t}
-function big(t,c,why){$("st").hidden=true;put("big",t);$("big").className="big "+c;put("ch",why)}
+function big(t,why){$("st").hidden=true;put("big",t);put("ch",why)}
 function hm(s){return new Date(s*1000).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
-function clock(){var s=Math.max(0,Math.round(end-(Date.now()/1000+off)));put("left",end?(s?Math.floor(s/60)+":"+("0"+s%60).slice(-2)+" left":"Next one loading"):"")}
-function el(n,a,t){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t)e.textContent=t;$("svg").appendChild(e)}
-function chart(L,c){$("svg").textContent="";$("svg").setAttribute("hidden","");if(L.length<2)return;$("svg").removeAttribute("hidden");
- var X=function(s){return 2+s/900*330},Y=function(v){return 8+(100-v)*1.1},z=L[L.length-1],gr="#5a5140";
- el("line",{x1:2,x2:332,y1:Y(50),y2:Y(50),stroke:"#a39d8c","stroke-dasharray":"4 4"});
- el("polyline",{points:L.map(function(p){return X(p[0]).toFixed(1)+","+Y(p[1]).toFixed(1)}).join(" "),fill:"none",stroke:c,"stroke-width":2.5,"stroke-linejoin":"round"});
- el("circle",{cx:X(z[0]),cy:Y(z[1]),r:5,fill:c});
- el("text",{x:2,y:134,fill:gr,"font-size":12},"Start");el("text",{x:332,y:134,fill:gr,"font-size":12,"text-anchor":"end"},"15 min");
- el("text",{x:338,y:Y(100)+8,fill:gr,"font-size":12},"Up");el("text",{x:338,y:Y(0),fill:gr,"font-size":12},"Down")}
+function clock(){var s=Math.max(0,Math.round(end-(Date.now()/1000+off)));$("left").innerHTML=end?dots(Math.floor(s/60)+":"+("0"+s%60).slice(-2),4.6):"";put("lt",end?(s?"left":"Next one loading"):"")}
+function el(n,a,t,p){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t)e.textContent=t;(p||$("svg")).appendChild(e);return e}
+function chart(L,c){var v=$("svg");v.textContent="";if(L.length<2)L=[[0,50]].concat(L);
+ var X=function(s){return s/900*390},Y=function(p){return 10+(100-p)*1.4},z=L[L.length-1],P=L.map(function(p){return X(p[0]).toFixed(1)+" "+Y(p[1]).toFixed(1)}).join(" L");
+ var g=el("linearGradient",{id:"fd",x1:0,y1:0,x2:0,y2:1},"",el("defs",{}));el("stop",{"stop-color":c,"stop-opacity":.34},"",g);el("stop",{offset:1,"stop-color":c,"stop-opacity":0},"",g);
+ el("line",{x1:0,x2:390,y1:Y(50),y2:Y(50),stroke:"#fff","stroke-opacity":.3,"stroke-width":1.5,"stroke-dasharray":"1 7","stroke-linecap":"round"});
+ el("path",{d:"M"+P+" L"+X(z[0])+" 160 L"+X(L[0][0])+" 160Z",fill:"url(#fd)"});
+ el("path",{d:"M"+P,fill:"none",stroke:c,"stroke-width":2.6,"stroke-linejoin":"round",style:"filter:drop-shadow(0 0 6px "+c+")"});
+ el("circle",{cx:X(z[0]),cy:Y(z[1]),r:14,fill:c,opacity:.22});el("circle",{cx:X(z[0]),cy:Y(z[1]),r:5.5,fill:"#fff"});
+ el("text",{x:370,y:22,fill:"#cdb9da","font-size":13,"text-anchor":"end"},"Higher");el("text",{x:370,y:156,fill:"#cdb9da","font-size":13,"text-anchor":"end"},"Lower")}
+function ticket(t){if(!TK||!t||TK.end!=t.end||TK.m!=M)$("sh").textContent="Share it";TK=t;if(t)t.m=M;$("tk").hidden=!t;if(!t)return;var ok=t.say==t.up,w=function(u){return u?"Higher":"Lower"};put("tt",ok?"Called it.":"Missed it.");put("tn",N[M][0]+", 15 minutes");put("ts",w(t.say));put("tu",w(t.up));put("tm",hm(t.end-900)+" to "+hm(t.end));$("td").innerHTML=dots(ok?"RIGHT":"WRONG",4);$("td").className="dt "+(ok?"up":"dn")}
 function draw(d){
- off=d.t-Date.now()/1000;$("more").hidden=!!d.wait;put("pn","");
- if(d.wait){end=0;put("when","Right now");big("...","",d.wait);return clock()}
- var g=d.guess,L=d.live;end=L?L.end:0;put("when",L?hm(L.end-900)+" to "+hm(L.end):"Right now");
- var P=L&&L.mid!==null?L.mid:50,F=Math.round(Math.max(P,100-P)),live=F>=60,cost=P>50?L&&L.up:L&&L.down;
- if(live){big(P>50?"\u25B2 UP":"\u25BC DOWN",P>50?"up":"dn",F+"% chance it finishes "+(P>50?"higher.":"lower."));
+ if(d.m!=M)return;off=d.t-Date.now()/1000;pills(d.all);$("more").hidden=!!d.wait;put("pn","");
+ if(d.wait){end=0;lbl("");roll($("num"),"--");$("svg").textContent="";big("...",d.wait);return clock()}
+ var g=d.guess,L=d.live;end=L?L.end:0;
+ var P=L&&L.mid!==null?L.mid:50,F=Math.round(Math.max(P,100-P)),live=F>=60,cost=P>50?L&&L.up:L&&L.down,dn=live&&P<50;
+ lbl(dn?"lower":"higher");roll($("num"),L&&L.mid!==null?(dn?F:Math.min(99,Math.max(1,Math.round(P))))+"%":"--");
+ if(L)chart(d.line,P>=50?"#ffcb57":"#9adfff");else $("svg").textContent="";
+ if(live){big(P>50?"Higher":"Lower","That's the side ahead right now.");
   var gone=15-(end-d.t)/60,q=d.bars.filter(function(b){return b.right!==null&&b.m<=gone}).pop();
-  put("pn",(q?"About "+q.m+" minute"+(q.m>1?"s":"")+" in, the side ahead has gone on to win "+q.right+"% of the time. ":"")+(cost?"It costs "+cost+"\u00A2 and pays $1 if it's right. Likely doesn't mean cheap. ":"")+"The pick can change as the price moves.")}
- else if(!L)big("Closed","","No 15-minute gold market is open right now.");
- else if(!g.ready)big("...","","Waiting for the last result to come in.");
- else if(g.say===null)big("No pick","","This hasn't happened enough times before.");
- else{var w=g.pattern.map(function(u){return u?"up":"down"}).join(", ");
-  if(g.say===0.5)big("Even","","After "+w+", gold went up exactly half the time.");
-  else big(g.say?"\u25B2 UP":"\u25BC DOWN",g.say?"up":"dn","After "+w+", gold went "+(g.say?"up ":"down ")+g.pct+"% of the time.")}
- if(!live&&L&&g.n)put("pn",(d.early&&g.ready?"Early pick. It could change when the last result is official. ":"")+"These predictions were right "+g.right+"% of the time over "+g.n.toLocaleString()+" past tries, and "+g.hits.reduce(function(a,b){return a+b},0)+" of the last "+g.hits.length+". "+(g.beat?"That's enough to beat the fee so far.":"You need about 52% to break even, so this is close to a coin flip."));
+  put("pn",(q?"About "+q.m+" minute"+(q.m>1?"s":"")+" in, the side ahead has gone on to win "+q.right+"% of the time. ":"")+(cost?"It costs "+cost+"\u00A2 and pays $1 if it's right. Likely doesn't mean cheap. ":"")+"The call can change as the price moves.")}
+ else if(!L)big("Closed","No 15-minute round is open for "+the()+" right now.");
+ else if(!g.ready)big("...","Waiting for the last result to come in.");
+ else if(g.say===null)big("No call","This hasn't happened enough times before.");
+ else{var w=g.pattern.map(function(u){return u?"up":"down"}).join(", "),T=the().charAt(0).toUpperCase()+the().slice(1);
+  if(g.say===0.5)big("Even","After "+w+", "+the()+" went up exactly half the time.");
+  else big(g.say?"Higher":"Lower","After "+w+", "+the()+" went "+(g.say?"up ":"down ")+g.pct+"% of the time.")}
+ if(!live&&L&&g.n)put("pn",(d.early&&g.ready?"Early call. It could change when the last result is official. ":"")+"These early calls were right "+g.right+"% of the time over "+g.n.toLocaleString()+" past tries, and "+g.hits.reduce(function(a,b){return a+b},0)+" of the last "+g.hits.length+". "+(g.beat?"That's enough to beat the fee so far.":"You need about 52% to break even, so this is close to a coin flip."));
  if(live||L&&g.ready&&g.say!==null&&g.say!==0.5){$("st").hidden=false;$("st").className=F>=80?"s2":live?"s1":"s0";put("st",F>=80?"Strong":live?"Leaning":"Toss-up")}
- $("kal").hidden=!L||L.mid===null;
- if(L&&L.mid!==null){var p=Math.round(L.mid),u=L.mid>50,c=p>=45&&p<=55;put("kt",c?"Too close to call right now.":(u?p:100-p)+"% chance it finishes "+(u?"higher.":"lower."));chart(d.line,c?"#17120a":u?"#0b7a3b":"#c40018")}
- put("ku",L&&L.up?L.up+"\u00A2":"-");put("kd",L&&L.down?L.down+"\u00A2":"-");
- var R=d.score,f=R.first,z=R.late,n=f.right+f.wrong+z.right+z.wrong,pc=function(x){return Math.round(100*x.right/(x.right+x.wrong))},mo=function(x){return x.cents===null?"":" Betting every one would have "+(x.cents>=0?"made":"lost")+" about "+Math.abs(x.cents)+"\u00A2 each after the fee."};
+ $("kal").hidden=!L||L.mid===null;put("ku",L&&L.up?L.up+"\u00A2":"-");put("kd",L&&L.down?L.down+"\u00A2":"-");
+ var R=d.score,f=R.first,z=R.late,n=f.right+f.wrong+z.right+z.wrong,pc=function(x){return Math.round(100*x.right/(x.right+x.wrong))},mo=function(x){return x.cents===null?"":" Betting every one would have "+(x.cents>=0?"made":"lost")+" about "+Math.abs(x.cents)+"\u00A2 each after the fee."};SC=z;ticket(d.tk);
  $("none").hidden=n>0;$("rec").hidden=!n;
  if(n){put("ry",f.right);put("rn",f.wrong);put("ly",z.right);put("ln",z.wrong);
   var say=function(x){return x.right+x.wrong?"Right "+pc(x)+"% of the time."+mo(x):"Nothing yet."};put("r2",say(z));put("rt",say(f));
-  put("r3","Counting since "+new Date(R.since*1000).toLocaleDateString([],{month:"short",day:"numeric"})+". We count every pick, and past results don't promise future ones.");
+  put("r3","Counting since "+new Date(R.since*1000).toLocaleDateString([],{month:"short",day:"numeric"})+". We count every call, and past results don't promise future ones.");
   var l=$("rl");l.textContent="";[["Time","Early","5 min left"]].concat(R.last).forEach(function(x,k){var i=document.createElement("li");[k?hm(x[0]-900)+" to "+hm(x[0]):x[0],x[1],x[2]].forEach(function(v,j){var e=document.createElement(j&&k?"b":"span");e.textContent=!k||!j?v:v===null?"-":v?"Right":"Wrong";e.className=!k?"gr":j&&v!==null?(v?"up":"dn"):"";i.appendChild(e)});l.appendChild(i)})}
  var B=$("bars"),ok=d.bars.filter(function(b){return b.right!==null});B.textContent="";
  ok.forEach(function(b){var r=document.createElement("div"),a=document.createElement("span"),s=document.createElement("s"),f=document.createElement("u"),i=document.createElement("i"),z=document.createElement("span");
   r.className="b";a.textContent=b.m+" min in";f.style.width=b.right+"%";z.textContent=b.right+"%";s.appendChild(f);s.appendChild(i);r.appendChild(a);r.appendChild(s);r.appendChild(z);B.appendChild(r)});
- put("bn",ok.length?"From the last "+ok[0].n.toLocaleString()+" finished markets. The dashed line is a coin flip.":"Counting past markets. This takes a few minutes the first time.");
+ put("bn",ok.length?"From the last "+ok[0].n.toLocaleString()+" finished rounds. The dashed line is a coin flip.":"Counting past rounds. This can take a while the first time.");
  var t=d.bars[2];$("m").hidden=t.cents===null;if(t.cents!==null)put("mt","Betting on whichever side Kalshi liked 10 minutes in would have "+(t.cents>=0?"made":"lost")+" about "+Math.abs(t.cents)+"\u00A2 a contract, after Kalshi's fee.");
  var r=$("last");r.textContent="";d.last.forEach(function(u){var i=document.createElement("i");i.className=u?"up":"dn";i.textContent=u?"\u25B2":"\u25BC";i.setAttribute("aria-label",u?"up":"down");r.appendChild(i)});
  clock()}
-function load(){fetch("/gold.json").then(function(r){if(!r.ok)throw 0;return r.json()}).then(draw).catch(function(){end=0;$("more").hidden=true;put("pn","");big("...","","Lost connection. Trying again.");clock()})}
-load();setTimeout(load,2500);setInterval(load,5000);setInterval(clock,1000);
+$("sh").onclick=async function(){var t=TK,b=this;if(!t)return;var c=document.createElement("canvas"),x=c.getContext("2d"),W=1080,H=1350,ok=t.say==t.up,col=ok?"#ffcb57":"#9adfff",w=function(u){return u?"Higher":"Lower"};c.width=W;c.height=H;if(document.fonts)await document.fonts.ready;
+ var T=function(s,X,Y,z,k,a,f){x.font=(f||"700 "+z+'px "DM Sans", sans-serif');x.fillStyle=k;x.textAlign=a||"left";x.fillText(s,X,Y)},gr=function(a,b,A){var g=x.createRadialGradient(a,b,0,a,b,760);g.addColorStop(0,A);g.addColorStop(1,"rgba(31,14,46,0)");x.fillStyle=g;x.fillRect(0,0,W,H)};
+ x.fillStyle="#1f0e2e";x.fillRect(0,0,W,H);gr(40,-60,"rgba(255,157,126,.9)");gr(1060,-80,"rgba(143,208,255,.85)");
+ T(ok?"Called it.":"Missed it.",80,250,120,"#fff");T(N[M][0]+", 15 minutes",80,322,42,"#eadcf3");
+ var g=x.createLinearGradient(80,400,1000,1100);["#ffcb57","#ff8f9f","#b48cff","#8fe3ff","#ffe9b0"].forEach(function(k,i){g.addColorStop(i/4,k)});x.beginPath();x.roundRect(80,400,920,640,60);x.fillStyle="rgba(36,17,54,.9)";x.fill();x.strokeStyle=g;x.lineWidth=5;x.stroke();
+ T("Our call",140,490,38,"#cdb9da");T(w(t.say),140,580,86,"#fff");T("Finished",940,490,38,"#cdb9da","right");T(w(t.up),940,580,86,"#fff","right");T(hm(t.end-900)+" to "+hm(t.end),140,660,38,"#cdb9da");
+ x.setLineDash([16,14]);x.strokeStyle="rgba(240,215,255,.3)";x.lineWidth=4;x.beginPath();x.moveTo(140,720);x.lineTo(940,720);x.stroke();x.setLineDash([]);
+ x.fillStyle=col;var q=ok?"RIGHT":"WRONG",z=26,X0=540-(29*z)/2;q.split("").forEach(function(ch,i){DF[ch].split("").forEach(function(v,k){if(v=="1"){x.beginPath();x.arc(X0+(i*6+k%5+.5)*z,780+((k/5|0)+.5)*z,z*.42,0,7);x.fill()}})});
+ if(SC)T(SC.right+" right, "+SC.wrong+" wrong with 5 minutes left",80,1130,42,"#fff");T("Worth It?",80,1240,54,"#fff",0,'800 54px Montserrat, sans-serif');T(location.host,1000,1240,38,"#eadcf3","right");T("Info only. 21+. Being right isn't the same as making money.",80,1296,30,"#cdb9da");
+ c.toBlob(async function(B){var f=new File([B],"worth-it-call.png",{type:"image/png"});try{if(navigator.canShare&&navigator.canShare({files:[f]}))return await navigator.share({files:[f]});var a=document.createElement("a");a.href=URL.createObjectURL(B);a.download=f.name;a.click();b.textContent="Saved"}catch(e){if(e.name!="AbortError")b.textContent="Try a screenshot"}},"image/png")};
+function load(){fetch("/gold.json?m="+M).then(function(r){if(!r.ok)throw 0;return r.json()}).then(draw).catch(function(){end=0;$("more").hidden=true;put("pn","");lbl("");big("...","Lost connection. Trying again.");clock()})}
+name();lbl("");roll($("num"),"--");load();setTimeout(load,2500);setInterval(load,5000);setInterval(clock,1000);
 </script>"""
 
-
-GOLD_LINK = '<a href="/gold" onclick="event.stopPropagation()">Gold</a>'   # goes in the members' menu, right after Parlays
+GOLD_LINK = '<a href="/gold" onclick="event.stopPropagation()">15-minute calls</a>'   # first in the members' menu
+CASH_LINK = '<a href="/cash" onclick="event.stopPropagation()">Cash out checker</a>'
+GOLD_CARD = '<a class="gcard" href="/gold"><span><b>Higher or lower?</b>Gold, silver, oil, stocks and more</span><i>See it</i></a>'
+CASH_CARD = '<a class="gcard" href="/cash"><span><b>Should I cash out?</b>Check if the offer is fair</span><i>Check it</i></a>'
 
 
 def with_gold(page, show, base=BASE):
     page = re.sub(rb'const LIVE_AT="[^"]*";', b'const LIVE_AT="' + base.encode() + b'";', page, count=1)   # live prices have to come from the same address the person is on
-    spot = b'<a href="#results">Results</a>'
+    spot, top = b'<a href="#deals">Good deals</a>', b'<section id="t-deals">'
+    page = page.replace(b'<span class="logo">Worth It?</span>', b'<span class="logo">Worth It<em style="font-style:normal">?</em></span>', 1)
+    i = page.rfind(b"async function pic(")   # the picture people can share uses the same colors
+    if i > 0:
+        end = page.find(b"</script>", i); art = page[i:end]
+        for old, new in ((b"#17130a", b"@ink"), (b"#17120a", b"@ink"), (b"#ffd91a", b"#1f0e2e"), (b"#d6001c", b"#ffcb57"), (b"#fff", b"#38204c"), (b"@ink", b"#fbf5ff"), (b"Archivo", b"Montserrat")): art = art.replace(old, new)
+        page = page[:i] + art.replace(b'SIM.R[i]?"#ffcb57":"#fbf5ff"', b'SIM.R[i]?"#ffcb57":"#59406b"').replace(b'x.fillStyle="#38204c";F(900,58)', b'x.fillStyle="#230f33";F(900,58)') + page[end:]
     page = page.replace(b"</head>", (ICON_TAGS + POLISH).encode() + b"</head>", 1)
-    return page.replace(spot, GOLD_LINK.encode() + spot, 1) if show else page
+    return page.replace(spot, ((GOLD_LINK if show else "") + CASH_LINK).encode() + spot, 1).replace(top, top + ((GOLD_CARD if show else "") + CASH_CARD).encode(), 1)
+
+
+MENU = (("/gold", "15-minute calls"), ("/cash", "Cash out checker"), ("/app#deals", "Good deals"), ("/app#dogs", "Underdogs"), ("/app#games", "All games"), ("/app#parlays", "Parlays"), ("/app#results", "Results"), ("/app#help", "How it works"), ("/app#pro", "Account"))
+
+
+def member_top(here, show=True):
+    links = "".join(f'<a href="{u}"{" aria-current=page" if u == here else ""}>{t}</a>' for u, t in MENU if show or u != "/gold")
+    return f'''<header><div class="w"><div class="top"><a class="logo" href="{"/gold" if show else "/app"}" style="text-decoration:none">Worth It<em>?</em></a><details class="m"><summary aria-label="Menu"><svg width="26" height="14" viewBox="0 0 26 14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M2 2h22M9 12h15"/></svg></summary><nav>{links}</nav></details></div>'''
 
 
 def gold_live(mine=True):
-    return HEAD + GOLD_CSS + """<header><div class="w"><div class="top"><a class="logo" href="/app" style="text-decoration:none">Worth It?</a><details class="m"><summary aria-label="Menu"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 2h24M2 10h24M2 18h24"/></svg></summary><nav><a href="/app#deals">Good deals</a><a href="/app#dogs">Underdogs</a><a href="/app#games">All games</a><a href="/app#parlays">Parlays</a><a href="/gold" aria-current="page">Gold</a><a href="/app#results">Results</a><a href="/app#help">How it works</a><a href="/app#pro">Account</a></nav></details></div>
-<h1>Will gold go up or down?</h1></div></header>
-<main class="w"><div class="g"><p class="gr" style="display:flex;justify-content:space-between;gap:10px"><span id="when">Right now</span><b id="left"></b></p><p style="margin-top:12px"><b>Our pick</b></p><div class="big" id="big">...</div><p id="st" hidden></p><p id="ch">Loading.</p><p class="gr" id="pn" style="margin-top:10px"></p></div>
-<div id="more" hidden><h2>Our record</h2><div id="none" class="gr">Counting starts now. The first one shows up after the next 15 minutes finish.</div><div id="rec"><div class="g sc"><p><b>With 5 minutes left</b></p><p class="n2"><span class="up"><b id="ly">0</b> right</span><span class="dn"><b id="ln">0</b> wrong</span></p><p class="gr" id="r2"></p></div><div class="g sc"><p><b>Early pick</b> <span class="gr">1 minute in</span></p><p class="n2"><span class="up"><b id="ry">0</b> right</span><span class="dn"><b id="rn">0</b> wrong</span></p><p class="gr" id="rt"></p></div><p class="gr" id="r3" style="margin-top:12px"></p><ul id="rl"></ul></div><h2>What just happened</h2><div class="row" id="last"></div><p class="gr">The last 8, newest on the right.</p>
-<div id="kal"><h2>What Kalshi thinks</h2><p id="kt" style="margin-bottom:12px"></p><div class="k" id="k"><div>Up<b class="up" id="ku">-</b></div><div>Down<b class="dn" id="kd">-</b></div></div><svg id="svg" viewBox="0 0 376 140" role="img" aria-label="How the chance of up has moved" hidden></svg></div>
+    names = json.dumps({k: [m.name, m.the] for k, m in MARKETS.items()}).replace("<", "\\u003c")
+    return HEAD + GOLD_CSS + member_top("/gold") + '<div class="mk" id="mk" role="group" aria-label="Pick one">' + "".join(f'<button data-m="{k}" aria-pressed="{str(k == "gold").lower()}"><b>{html.escape(m.name)}</b><span>...</span></button>' for k, m in MARKETS.items()) + """</div><h1 id="ask">Gold, right now</h1></div></header>
+<main class="w"><div class="top2"><div class="num" id="num">--</div><div class="ck"><div class="dt" id="left"></div><p id="lt"></p></div></div><svg id="svg" viewBox="0 0 390 162" role="img" aria-label="How the chance of finishing higher has moved this round"></svg>
+<div class="say"><div class="big" id="big">...</div><span id="st" hidden></span><p id="ch">Loading.</p><p class="gr" id="pn" style="margin-top:8px"></p></div>
+<div id="more" hidden><div class="holo tick" id="tk" hidden><div><div class="rw" style="align-items:center"><b class="bg" id="tt"></b><span class="gr" id="tn"></span></div><div class="rw" style="margin-top:18px"><div><p class="gr">Our call</p><b class="bg" id="ts"></b></div><div style="text-align:right"><p class="gr">Finished</p><b class="bg" id="tu"></b></div></div><p class="gr" id="tm" style="margin-top:8px"></p></div><div class="t2"><div class="dt" id="td"></div><button id="sh">Share it</button></div></div>
+<h2>Our record</h2><div id="none" class="gr">Counting starts now. The first one shows up after the next round finishes.</div><div id="rec"><div class="g sc"><p><b>With 5 minutes left</b></p><p class="n2"><span class="up"><b id="ly">0</b> right</span><span class="dn"><b id="ln">0</b> wrong</span></p><p class="gr" id="r2"></p></div><div class="g sc"><p><b>Early call</b> <span class="gr">1 minute in</span></p><p class="n2"><span class="up"><b id="ry">0</b> right</span><span class="dn"><b id="rn">0</b> wrong</span></p><p class="gr" id="rt"></p></div><p class="gr" id="r3" style="margin-top:12px"></p><ul id="rl"></ul></div><h2>What just happened</h2><div class="row" id="last"></div><p class="gr">The last 8, newest on the right.</p>
+<div id="kal"><h2>What it costs on Kalshi</h2><div class="k" id="k"><div>Higher<b class="up" id="ku">-</b></div><div>Lower<b class="dn" id="kd">-</b></div></div></div>
 <h2>How often Kalshi's price is right</h2><div id="bars"></div><p class="gr" id="bn"></p>
 <div id="m"><h2>Would following Kalshi make money?</h2><p id="mt"></p><p class="gr">Being right a lot isn't the same as making money. The later it gets, the more it costs to bet.</p></div>
 </div>
-""" + (f'<p class="gr" style="margin-top:30px">{"Members can see this page too." if GOLD_TAB else "Only you can see this page."} <a href="/gold/test">Full test</a></p>' if mine else "") + "</main>" + GOLD_JS + FOOT
+""" + (f'<p class="gr" style="margin-top:30px">{"Members can see this page too." if GOLD_TAB else "Only you can see this page."} <a href="/gold/test">Full test</a></p>' if mine else "") + "</main>" + UI + GOLD_JS.replace("@@N@@", names) + FOOT
+
+
+# ---------- is that cash out offer any good?
+def legs():
+    """Every bet we know the chance of right now. Live games first, then ones that haven't started."""
+    out = []
+    try: games_now = json.loads(state.get("json") or b"{}").get("games", [])
+    except ValueError: games_now = []
+    for g in games_now:
+        both = " vs ".join(t["n"] for t in g["teams"])
+        for t in g["teams"]:
+            p = t["w"] if t.get("w") is not None else t.get("p")
+            if p is not None: out.append(dict(n=f'{t["n"]} to win', g=both, p=round(p, 1), live=1, by="sportsbooks" if t.get("w") is not None else "Kalshi"))
+    try: data = json.loads(re.search(rb"const ALL=(\[.*?\]),G=ALL", W.REPORT.read_bytes(), re.S)[1])
+    except (OSError, ValueError, TypeError): data = []
+    for g in sorted(data, key=lambda g: g["t"]):
+        if g["t"] <= now() * 1000: continue
+        both = f'{g["teams"][0][0]} vs {g["teams"][0][3]}'
+        out += [dict(n=f"{t[0]} to win", g=both, p=round(t[2], 1), live=0, by="sportsbooks") for t in g["teams"]] + [dict(n=x[0], g=both, p=round(x[2], 1), live=0, by="sportsbooks") for x in g.get("lines") or []]
+    return [x for x in out if 0 < x["p"] < 100][:600]
+
+
+def cash_page():
+    return HEAD + """<style>header h1{font-size:34px;margin:34px 0 10px}main{padding-top:24px}.leg{border-top:1px solid var(--line);padding:16px 0 18px}.leg select{width:100%;font:inherit;font-weight:700;color:inherit;background:rgba(20,8,32,.45);border:1px solid var(--line);border-radius:16px;min-height:56px;padding:0 12px}.leg option,.leg optgroup{background:#321a47;color:#fbf5ff}.own{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.own .mo{margin:0}.leg .rm,.add{font:inherit;font-weight:700;background:none;color:inherit;border:0;text-decoration:underline;min-height:44px;padding:0;cursor:pointer}.leg p{font-size:15px;color:var(--mut);margin-top:8px}.add{border:1px solid rgba(255,240,255,.35);border-radius:999px;text-decoration:none;width:100%;min-height:52px}.m nav a[aria-current]{color:var(--a)}[hidden]{display:none!important}main h2:not(:first-child){font-size:24px;margin:48px 0 8px}.cash h3{font-size:18px;margin:26px 0 12px}</style>""" + member_top("/cash", GOLD_TAB) + """<h1>Should I cash out?</h1><p>See if the offer is fair before you tap it.</p></div></header>
+<main class="w"><div class="holo cash"><div class="two3"><label>It pays<span class="mo">$<input id="pay" inputmode="decimal" autocomplete="off" placeholder="500"></span></label><label>They're offering<span class="mo">$<input id="off" inputmode="decimal" autocomplete="off" placeholder="300"></span></label></div>
+<h3>What still has to hit?</h3><div id="legs"></div><button class="add" id="add">Add another one</button>""" + CASH_RES + """</div>
+<h2>How this works</h2><p class="s">We take what it pays and multiply it by the chance that everything left hits. That's what it's worth on average. Leave out the ones that already hit.</p><p class="s" style="margin-top:10px">It's just math, so it can't tell you what will happen, and the choice is yours. If two of your picks are in the same game, they can move together and this will be off.</p></main>""" + UI + """<script>
+var D=[],$=function(i){return document.getElementById(i)},num=function(e){return parseFloat(String(e.value).replace(/[$,\\s]/g,""))};
+function opts(){var h='<option value="">Pick one</option><option value="own">Type my own</option>',last="";[["Live now",1],["Coming up",0]].forEach(function(k){var A=D.map(function(x,i){return[x,i]}).filter(function(y){return y[0].live==k[1]});A.forEach(function(y){var g=k[0]+": "+y[0].g;if(g!=last){if(last)h+="</optgroup>";h+='<optgroup label="'+esc(g)+'">';last=g}h+='<option value="'+y[1]+'">'+esc(y[0].n)+"</option>"})});return h+(last?"</optgroup>":"")}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return"&#"+c.charCodeAt()+";"})}
+function leg(){var d=document.createElement("div");d.className="leg";d.innerHTML='<select aria-label="Which bet">'+opts()+'</select><div class="own" hidden><span class="mo"><input inputmode="decimal" autocomplete="off" placeholder="70" aria-label="The number"></span><select class="un" aria-label="What the number is"><option value="p">% chance</option><option value="x">x on Kalshi</option></select></div><p hidden></p><button class="rm">Take off</button>';$("legs").appendChild(d);
+ d.querySelector("select").onchange=run;d.querySelector(".un").onchange=run;d.querySelector("input").oninput=run;d.querySelector(".rm").onclick=function(){d.remove();if(!$("legs").children.length)leg();run()};run()}
+function run(){var ps=[],bad=false,L=[].slice.call($("legs").children);L.forEach(function(d){var v=d.querySelector("select").value,own=v=="own",t=d.querySelector("p"),p=null;d.querySelector(".own").hidden=!own;d.querySelector(".rm").hidden=L.length<2;
+  if(own){var n=num(d.querySelector("input")),x=d.querySelector(".un").value=="x";p=x?(n>=1?100/n:null):(n>0&&n<=100?n:null);t.hidden=!x;t.textContent=p&&x?n+"x means about a "+Math.round(p)+"% chance.":"Use the number next to that bet, like 1.44x."}
+  else if(v!==""){var o=D[+v];p=o.p;t.hidden=false;t.textContent="About a "+Math.round(p)+"% chance, going by "+(o.by=="Kalshi"?"Kalshi's price.":"the sportsbooks.")}else t.hidden=true;
+  if(p)ps.push(p);else bad=true});
+ var a=num($("pay")),b=num($("off"));showcash(document.querySelector(".cash"),!bad&&a>0&&b>=0?cashout(a,b,ps):null)}
+$("pay").oninput=$("off").oninput=run;$("add").onclick=function(){if($("legs").children.length<10)leg()};leg();
+fetch("/legs.json").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){D=j;[].forEach.call($("legs").children,function(d){var s=d.querySelector("select"),v=s.value;s.innerHTML=opts();s.value=v});run()}).catch(function(){});
+document.addEventListener("click",function(e){var m=document.querySelector(".m");if(!e.target.closest("summary"))m.open=false});
+</script>""" + FOOT
 
 
 def record():
@@ -816,41 +942,106 @@ ul{list-style:none;margin:0;padding:0}li{border-top:1px solid #e6dfcb;padding:14
 .last{background:#ffd91a;border-radius:20px;padding:30px 22px;margin-top:60px}.last h2{margin:0 0 8px!important}.last .go{margin-top:8px}
 @media(min-width:860px){.wide{width:min(1040px,100% - 64px)}.hero{grid-template-columns:1.1fr 1fr;align-items:center;gap:56px}header:has(.hero){padding-bottom:64px}.hero{padding-top:34px}.hero h1{margin-top:0}.wide .two{display:grid;grid-template-columns:1fr 1fr;gap:64px}.wide .two>section{margin-top:0}main.wide{padding-top:64px!important}.wide .two+.two{margin-top:72px}.last{padding:40px}}
 footer{border-top:1px solid #e6dfcb;margin-top:56px;padding:24px 0 44px;font-size:14px;color:#6a614e}:focus-visible{outline:3px solid #0a4fd6;outline-offset:2px}"""
+LOOK_VARS = ":root{color-scheme:dark;--bg:#1f0e2e;--ink:#fbf5ff;--mut:#cdb9da;--line:rgba(240,215,255,.17);--card:rgba(255,238,255,.065);--solid:#321a47;--a:#ffcb57;--on:#230f33;--c1:#ffcb57;--c2:#b48cff;--c3:#8fe3ff;--ok:#ffcb57;--no:#9adfff;--trk:rgba(240,215,255,.15);--sh:0 30px 90px rgba(0,0,0,.4);--holo:linear-gradient(125deg,#ffcb57,#ff8f9f 28%,#b48cff 55%,#8fe3ff 78%,#ffe9b0)}"
+LOOK_FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&family=Montserrat:wght@800&family=Roboto+Condensed:wght@600&display=swap">'
+CSS += LOOK_VARS + """.num{display:inline-flex;font-family:"Roboto Condensed",Roboto,sans-serif;font-stretch:75%;font-weight:600;line-height:1;height:1em}.num s{text-decoration:none;display:block;width:.5em;text-align:center}.num s.n{width:.24em}.num s.w{width:.78em}.num .d{overflow:hidden;height:1em;-webkit-mask:linear-gradient(transparent,#000 12%,#000 88%,transparent);mask:linear-gradient(transparent,#000 12%,#000 88%,transparent)}.num .d u{display:block;text-decoration:none;transition:transform .55s cubic-bezier(.2,.8,.2,1)}.num .d i{display:block;font-style:normal;height:1em}.holo{position:relative;border-radius:28px;background:rgba(36,17,54,.88)}.holo::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.6px;background:var(--holo);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}.dt svg{display:block;fill:currentColor}
+.cash{padding:22px 20px}.cash .two3{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cash label{display:block;font-weight:700;font-size:15px}.cash label small{display:block;font-weight:500;font-size:14px;color:var(--mut)}.mo{display:flex;align-items:center;margin-top:7px;border:1px solid var(--line);background:rgba(20,8,32,.45);border-radius:16px;padding:0 14px;min-height:56px;font-weight:700;font-size:20px}.mo:focus-within{border-color:var(--a)}.mo input{all:unset;width:100%;min-width:0;padding-left:4px;font:inherit}.cash input[type=range]{width:100%;accent-color:#ffcb57;height:34px;margin:8px 0 0}.res{border-top:2px dashed var(--line);margin-top:20px;padding-top:20px}.res .num{font-size:74px}.res .v{font-size:23px;font-weight:700;letter-spacing:-.02em;line-height:1.25;margin:10px 0 6px}.res .lo{color:var(--no)}.res .hi{color:var(--a)}.res p{color:var(--mut)}.res .v{color:var(--ink)}.res .v.lo{color:var(--no)}.res .v.hi{color:var(--a)}@media(prefers-reduced-motion:reduce){.num .d u{transition:none}}
+body{background:var(--bg);color:var(--ink);font:500 17px/1.55 "DM Sans",system-ui,sans-serif;overflow-x:hidden}h1,h2{font-family:"DM Sans",sans-serif;font-weight:700;letter-spacing:-.035em}.s,.price{color:var(--mut);font-size:15px}a{color:inherit}:focus-visible{outline-color:var(--a)}p{margin:0}
+.sky{position:absolute;inset:0 0 auto;height:620px;pointer-events:none;z-index:-1;background:radial-gradient(520px 300px at 8% -40px,rgba(255,157,126,.85),transparent 72%),radial-gradient(520px 320px at 100% -60px,rgba(143,208,255,.8),transparent 72%),linear-gradient(rgba(122,60,130,.75),rgba(72,34,92,.55) 220px,transparent 520px)}.sky i{display:none}
+header{background:none;padding:14px 0 0}.top{background:var(--card);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:999px;padding:0 18px 0 22px;min-height:60px;z-index:9}.logo{background:none;color:inherit;padding:0;font:800 17px/1 Montserrat,sans-serif;letter-spacing:-.04em}.logo em{font-style:normal;color:inherit}.m nav{top:70px;background:var(--solid);border-color:var(--line);border-radius:24px;padding:8px 22px}.m nav a{border-color:var(--line)}
+.go{border-radius:999px;background:#fff;color:var(--on);font-weight:800;min-height:58px;font-size:18px;padding:0 30px}.go:hover{background:#f1e6f8}.box{background:var(--card);border-color:var(--line)}li{border-color:var(--line)}footer{border-color:var(--line);color:var(--mut)}footer p{margin:0 0 12px}header p{color:var(--mut)}header h1{font-size:clamp(31px,8.4vw,52px);line-height:1.1;margin:44px 0 16px}header h1+p{margin-bottom:22px}#checkout{background:#fff;color:#0a1033;color-scheme:light;border-radius:26px;padding:10px;overflow:hidden}#checkout:empty{background:none;padding:0}
+"""
+SKY = '<div class="sky"><i></i><i></i></div>'
 # the same look for the members' page, laid over the page website.py draws
-POLISH = """<style>body{background:#fffdf7;-webkit-font-smoothing:antialiased}.logo{transform:none;font-size:19px;font-weight:800;font-stretch:100%;padding:5px 11px;border-radius:7px}h1,h2,h3{font-weight:800;letter-spacing:-.025em}.how h2{font-size:24px}
-.how,.near,.rec,.plan,.plan.pp,.nextl,.key,.g,.t{border:1px solid #e6dfcb;border-radius:16px}.g.on{border-color:#17120a}.t{border-radius:12px}
-#menu a,.near button,.t li,.rec li,.hl li,#log li,.old li,.plan li,.ln li{border-style:solid;border-color:#eee8d8;border-left:0;border-right:0}#menu a,.near button,.t li,.plan li{border-width:1px 0 0}.rec li,.hl li,#log li,.old li{border-width:0 0 1px}#menu a:first-child,.near button:first-child,.t li:first-child,.plan li:first-child{border-top:0}
-#menu{border-bottom:1px solid #e6dfcb}#menu a{font-size:18px;font-weight:700;min-height:52px}details{border-top:1px solid #e6dfcb}.how li::before{font-weight:800}button,select,input[type=search]{border-width:1px;border-color:#cfc6ad}button[aria-pressed=true],.jump button{border-color:#ffd91a}#mb{border:0}.near button,.top{border-left:0;border-right:0;border-bottom:0}.near button{border-top-color:#eee8d8}.top{border-top:0}footer{background:none;border-top:1px solid #e6dfcb;color:#6a614e;font-size:14px}footer a{color:inherit}</style>"""
-HITS = {3, 9, 14, 22, 27, 31, 38, 45, 49, 56, 60, 67, 73, 78, 84, 91, 96}
-DOTS = "".join(f'<i class="{"h" if n in HITS else ""}"></i>' for n in range(100))
-ICON = base64.b64decode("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")
+POLISH = LOOK_FONTS + "<style>" + LOOK_VARS + """
+:root{--y:#ffcb57;--red:#9adfff;--paper:#28133b;--soft:#cdb9da;--tan:rgba(240,215,255,.16)}body{background:radial-gradient(560px 300px at 6% -20px,rgba(255,157,126,.8),transparent 72%),radial-gradient(560px 320px at 100% -40px,rgba(143,208,255,.75),transparent 72%),linear-gradient(rgba(122,60,130,.75),rgba(72,34,92,.55) 220px,transparent 520px),var(--bg);background-repeat:no-repeat;color:var(--ink);font:500 17px/1.5 "DM Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}h1,h2,h3{font-family:"DM Sans",sans-serif;font-weight:700}.big,.lv .sc{font-family:"Roboto Condensed",Roboto,sans-serif!important;font-weight:600!important;font-stretch:75%!important;letter-spacing:0!important}h1,h2,h3{font-stretch:100%;letter-spacing:-.035em}h2{font-size:clamp(26px,6.6vw,38px);line-height:1.15}.pr .big{font-size:58px}.v .big{font-size:32px}.gcard+section h2,.gcard~h2,.gcard~.how,.gcard~#live{margin-top:26px}main section>h2+p:not([style]){margin-top:6px}.s{color:var(--mut)}a{color:inherit}:focus-visible{outline-color:var(--a)}
+header{background:rgba(58,28,76,.8);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}.logo{background:none;color:inherit;padding:0;border-radius:0;transform:none;font:800 18px/1 Montserrat,sans-serif;letter-spacing:-.04em}#mb,#mb:hover{border:0;background:none}#mb svg path{stroke-width:3}#menu{background:var(--solid);border-bottom:1px solid var(--line);box-shadow:0 24px 50px rgba(0,0,0,.5)}#menu a{color:var(--ink);font-size:18px;font-weight:700;min-height:52px;border-top:1px solid var(--line)}#menu a:first-child{border-top:0}#menu [aria-current]::before{background:var(--a)}
+button,select,input[type=search]{border:1px solid rgba(240,215,255,.32);background:rgba(255,238,255,.1);color:inherit}button{border-radius:999px}select,input[type=search]{border-radius:14px;background:var(--solid)}option{background:var(--solid);color:var(--ink)}::placeholder{color:var(--mut)}.sty button,.dgs button{border-radius:18px}
+.how,.near,.rec,.plan,.plan.pp,.nextl,.key,.g,.lv,.sim,.wait,.case,#join{background:rgba(255,238,255,.08);border:1px solid var(--line);border-radius:22px}#join{background:var(--solid);color:var(--ink)}.g.on{border-color:rgba(255,203,87,.55)}.t{border:1px solid var(--line);border-radius:18px;background:rgba(20,8,32,.4)}.top,.near button{background:none;border:0;border-radius:0}
+.near button,.t li,.rec li,.hl li,#log li,.old li,.plan li,.ln li,.lv .tm,.why,details{border-style:solid;border-color:var(--line);border-left:0;border-right:0}.near button,.t li,.plan li,.ln li,.lv .tm,.why,details{border-width:1px 0 0}.rec li,.hl li,#log li,.old li{border-width:0 0 1px}.near button:first-child,.t li:first-child,.plan li:first-child,.ln li:first-child{border-top:0}
+.how li::before,.arr,.new,.add.in,#bar button,.lv .news,.run,.sports [aria-pressed=true],.sty [aria-pressed=true],.dgs [aria-pressed=true],.seg3 [aria-pressed=true]{background:var(--a);border-color:var(--a);color:var(--on)}.how li::before{font-weight:800}.sty [aria-pressed=true] *{color:inherit}.go{border-radius:999px;background:#fff;color:var(--on)}.x{align-self:center;height:44px}.gcard{display:flex;justify-content:space-between;align-items:center;gap:14px;text-decoration:none;border:1px solid rgba(255,203,87,.5);background:linear-gradient(110deg,rgba(255,157,126,.3),rgba(143,208,255,.26));border-radius:22px;padding:15px 18px;margin-bottom:12px;line-height:1.35}.gcard b{display:block;font-size:20px;letter-spacing:-.02em}.gcard i{flex:none;font-style:normal;font-weight:800;background:#fff;color:var(--on);border-radius:999px;padding:10px 16px}.jump button{background:rgba(255,203,87,.1);border-color:rgba(255,203,87,.5)}.act .m{background:var(--ink);color:var(--bg)}
+.good{background:var(--a);color:var(--on)}.good .s{color:inherit}.fair{background:rgba(240,215,255,.2);color:var(--ink)}.bad{background:rgba(154,223,255,.16);color:#bfeaff}.check{background:#7d4fd6;color:#fff}.chip{border-radius:999px;padding:4px 12px}.w1{color:var(--ok)}
+#fresh,#fresh.calm{background:#6d3480;color:#fff}#fresh button{background:#fff;color:#230f33}#bar{background:var(--solid);border-top:1px solid var(--line);color:var(--ink)}.pro{background:rgba(255,238,255,.1);color:var(--ink);border:1px solid var(--line)}.note{background:rgba(255,203,87,.12);border:1px solid rgba(255,203,87,.35);border-radius:14px}.hot,.dot{background:var(--ok)}.dots i{background:var(--trk)}.dots .h{background:var(--a);box-shadow:0 0 9px var(--a)}.dots .n{background:var(--trk)}
+footer{background:none;border-top:1px solid var(--line);color:var(--mut);font-size:14px}</style>"""
+ICON = base64.b64decode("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")
 ICON_TAGS = '<link rel="icon" type="image/png" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><meta name="apple-mobile-web-app-title" content="Worth It?">'
-HEAD = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Worth It?</title><meta name="description" content="See whether a Kalshi sports price looks like a good deal. Information only, 21+.">' + ICON_TAGS + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;700;800;900&display=swap"><style>' + CSS + "</style></head><body>"
+HEAD = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Worth It?</title><meta name="description" content="See whether a Kalshi sports price looks like a good deal. Information only, 21+.">' + ICON_TAGS + '' + LOOK_FONTS + '<style>' + CSS + "</style></head><body>" + SKY
 FOOT = '<footer><div class="w wide"><p><b>Information only, not betting advice.</b> 21+. We don\'t take bets or hold money. Nothing here is a promise, and good prices still lose a lot. If betting stops being fun, call 1-800-GAMBLER.</p><p>We keep your Whop user ID in a cookie so you stay signed in. Whop handles your payment, and we never see your card.</p><p>Not connected to Kalshi or any sportsbook.</p></div></footer></body></html>'
+
+
+FRONT_CSS = """<style>.hero2{padding:26px 0 0}.live{display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:700}#clk{font-size:clamp(104px,33vw,168px);letter-spacing:-.02em;margin:10px 0 0 -4px}.cl0{font-size:clamp(60px,18vw,96px);font-weight:700;letter-spacing:-.05em;line-height:1.1;margin:10px 0 4px}.wide1{display:block;width:100vw;margin:18px 0 0 calc(50% - 50vw);overflow:visible}.cap{font-size:15px;color:var(--mut);margin-top:8px}.lv{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:15px}.lv::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ok);animation:pu 1.6s infinite}@keyframes pu{50%{opacity:.25}}
+.pk{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:999px;background:var(--a);color:var(--on);font-weight:700;font-size:15px;text-decoration:none}.mk{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:22px 0 0}.mk div{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 6px;text-align:center;line-height:1.35}.mk b,.mk span{display:block}.mk span{font-size:14px;font-weight:700;color:var(--mut)}.mk .on{color:var(--ok)}.lr{display:flex;flex-wrap:wrap;gap:2px 22px;padding:10px 0;border-top:1px solid var(--line);color:var(--mut);font-size:15px}.lr:first-child{border:0;padding-top:0}.lr:last-child{padding-bottom:0}.lr b{color:var(--ink);font-size:17px;width:100%}.stps{list-style:none;counter-reset:n;margin:20px 0 0;padding:0;display:grid;gap:12px}.stps li{counter-increment:n;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px;color:var(--mut)}.stps b{display:block;font-size:19px;color:var(--ink);margin:0 0 4px}.stps b::before{content:counter(n) ". ";color:var(--a)}.hero2 h1{font-size:clamp(33px,9vw,58px);line-height:1.1;margin:44px 0 14px;max-width:16ch}.lead{font-size:18px}.hero2 .lead{max-width:36ch;margin:0 0 24px;color:var(--mut)}.go{border-radius:999px;background:#fff;color:var(--on);font-weight:800;min-height:58px;font-size:18px;padding:0 30px}.go:hover{background:#f1e6f8}.hero2 .go{width:100%}.hero2 .price{margin:14px 0 0;max-width:44ch}
+.sec{padding-top:88px;scroll-margin-top:0}section+section{margin-top:0!important}.sec h2{font-size:clamp(25px,6.6vw,42px);line-height:1.15;margin:0 0 10px!important}.gl{background:var(--card);border:1px solid var(--line);border-radius:28px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.tabs{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin:18px 0 16px;padding:5px;border-radius:999px;border:1px solid var(--line);background:var(--card)}.tabs button{font:inherit;font-weight:700;color:var(--mut);background:none;border:0;border-radius:999px;min-height:46px;padding:0 24px;cursor:pointer}.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}.pane{padding:26px 22px}.pane[hidden]{display:none}.call{font:700 clamp(36px,10vw,54px)/1 "DM Sans",sans-serif;letter-spacing:-.045em;color:var(--a);margin:10px 0 14px!important}.cmp i{background:var(--trk);height:12px;border-radius:9px}.cmp i::after{border-radius:9px}
+.stp{display:flex;align-items:center;gap:16px;margin:18px 0 8px}.stp button{width:54px;height:54px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:inherit;font:700 24px/1 "DM Sans",sans-serif;cursor:pointer}.stp button:disabled{opacity:.35}.stp b{font:800 20px/1 Montserrat,sans-serif;letter-spacing:-.04em;min-width:116px;text-align:center}.dots{gap:5px}.dots i{background:var(--trk);transition:background .25s}.dots .h{background:var(--a);box-shadow:0 0 9px var(--a)}
+.rec{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px}.rec .gl{padding:18px 16px}.rec h3{font-size:15px;font-weight:700;margin:0 0 14px;line-height:1.3}.rec p{display:flex;align-items:baseline;gap:8px;font-size:15px;color:var(--mut)}.rec p b{font:600 clamp(42px,12vw,60px)/1.05 "Roboto Condensed",Roboto,sans-serif;font-stretch:75%}.rec .w1 b{color:var(--ok)}.rec .l1 b{color:var(--no)}.rec small{display:block;margin-top:12px;font-size:14px;line-height:1.4;color:var(--mut)}.rec .no{font-weight:700;color:var(--ink)}.ch{display:flex;gap:7px;margin:10px 0 0}.ch i{flex:1;height:9px;border-radius:9px;background:var(--ok)}.ch .x{background:var(--no)}.strip{padding:18px 16px;margin-top:12px}
+.get{display:grid;gap:0 56px;margin-top:16px}.get div{padding:19px 0;border-top:1px solid var(--line);color:var(--mut)}.get b{display:block;font-size:19px;color:var(--ink)}.buy{padding:34px 24px;margin-top:92px;text-align:center;box-shadow:var(--sh);position:relative;overflow:hidden}.buy::before{display:none;content:"";position:absolute;z-index:-1;inset:auto -20% -70%;height:120%;background:radial-gradient(closest-side,var(--c2),transparent);opacity:var(--gl)}.buy h2{margin:0!important;font-size:21px}.big{font:600 clamp(80px,24vw,120px)/1 "Roboto Condensed",Roboto,sans-serif;font-stretch:75%;margin:16px 0 4px}.buy .go{margin:22px 0 14px}.buy .price{margin:0 auto}
+.q{margin-top:16px}.q details{border-top:1px solid var(--line)}.q summary{cursor:pointer;list-style:none;font-weight:700;font-size:18px;padding:18px 36px 18px 0;position:relative}.q summary::-webkit-details-marker{display:none}.q summary::after{content:"+";position:absolute;right:4px;top:11px;font-size:27px;line-height:1.3;color:var(--a)}.q [open] summary::after{content:"\\2212"}.q details p{padding-bottom:20px;color:var(--mut)}footer{border-color:var(--line);color:var(--mut)}footer p{margin:0 0 12px}
+#bar{position:fixed;inset:auto 0 0;z-index:8;background:var(--solid);border-top:1px solid var(--line);padding:10px 20px calc(10px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:center;transform:translateY(110%);visibility:hidden;transition:transform .2s,visibility .2s}#bar.on{transform:none;visibility:visible}#bar .go{min-height:48px;padding:0 26px;font-size:17px}
+@media(min-width:860px){.hero2{display:grid;grid-template-columns:1.15fr 1fr;align-items:center;gap:40px;padding-top:60px}.hero2 h1{margin-top:0}.hero2 .go{width:auto}.wide1{width:100%;margin-left:0}.cash.fc{display:grid;grid-template-columns:1fr 1fr;gap:48px;padding:40px}.fc .res{border:0;margin:0;padding:0}.hr{order:2}.stps{grid-template-columns:repeat(3,1fr)}.hero2 h1,.hero2 .lead,.hero2 .price{margin-left:0}.pane{padding:42px}.sp{display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center}.rec{grid-template-columns:repeat(4,1fr);gap:16px}.rec .gl,.strip{padding:24px}.get{grid-template-columns:1fr 1fr}.sec{padding-top:124px}.buy{padding:64px}#bar{display:none}}@media(max-width:859px){.sp>div+div{margin-top:24px}footer{padding-bottom:110px}.tabs{display:grid}}@media(prefers-reduced-motion:reduce){.sky i,.lv::before{animation:none}#bar{transition:none}}</style>"""
+FRONT_JS = """<script>{const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const m=$(".m");addEventListener("click",e=>{if(!e.target.closest("summary"))m.open=false});addEventListener("keydown",e=>{if(e.key=="Escape")m.open=false});
+const T=$$(".tabs button"),pick=b=>{T.forEach(x=>{const on=x==b;x.setAttribute("aria-selected",on);x.tabIndex=on?0:-1;$("#p-"+x.dataset.p).hidden=!on})};
+T.forEach((b,i)=>{b.onclick=()=>pick(b);b.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){const n=T[(i+d+T.length)%T.length];pick(n);n.focus()}}});
+const D=$("#dots"),order=[...Array(100).keys()].sort((a,b)=>(Math.sin(a*12.9+1)*43758%1+1)%1-(Math.sin(b*12.9+1)*43758%1+1)%1);D.innerHTML="<i></i>".repeat(100);let n=3;
+const show=()=>{const h=Math.round(100*.6**n);order.forEach((k,i)=>D.children[k].className=i<h?"h":"");$("#legs").textContent=n+(n>1?" bets":" bet");$("#hit").textContent="Hits about "+h+" times out of 100.";D.setAttribute("aria-label",h+" hits and "+(100-h)+" misses");$("#less").disabled=n<2;$("#more").disabled=n>7};
+$("#less").onclick=()=>{n--;show()};$("#more").onclick=()=>{n++;show()};show();
+const c=$("#clk");if(c){const off=c.dataset.now-Date.now()/1000,tick=()=>{const s=Math.round(c.dataset.end-Date.now()/1000-off);roll(c,s>0?Math.floor(s/60)+":"+("0"+s%60).slice(-2):"0:00")};tick();setInterval(tick,1000)}
+const cap=$("#cap");if(cap){const h=s=>new Date(s*1000).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});cap.textContent=cap.dataset.n+", "+h(cap.dataset.t-900)+" to "+h(cap.dataset.t)+". It finished "+cap.dataset.u+"."}
+const B=$(".fc"),V=i=>parseFloat($("#"+i).value.replace(/[$,]/g,"")),go=()=>{const p=+$("#fp").value,a=V("fa"),b=V("fb");$("#fl").textContent="About "+p+"%";showcash(B,a>0&&b>=0?cashout(a,b,[p]):null)};["fa","fb","fp"].forEach(i=>$("#"+i).oninput=go);go();
+const bar=$("#bar"),see=new Map;if(bar&&"IntersectionObserver"in window){const o=new IntersectionObserver(E=>{E.forEach(e=>see.set(e.target,e.isIntersecting));bar.classList.toggle("on",![...see.values()].some(Boolean))});$$(".wd").forEach(x=>o.observe(x))}}</script>"""
+
+def spark(line, up):
+    """The line from a finished round, start to end."""
+    pts = [(0, 50), *line, (900, 97 if up else 3)]; c = "#ffcb57" if up else "#9adfff"
+    d = " L".join(f"{t / 900 * 372:.1f} {8 + (100 - p) * 1.3:.1f}" for t, p in pts); x, y = d.split(" L")[-1].split(" ")
+    return f'''<svg class="wide1" viewBox="0 0 390 150" aria-hidden="true"><defs><linearGradient id="fd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{c}" stop-opacity=".34"/><stop offset="1" stop-color="{c}" stop-opacity="0"/></linearGradient></defs><line x1="0" x2="390" y1="73" y2="73" stroke="#fff" stroke-opacity=".3" stroke-width="1.5" stroke-dasharray="1 7" stroke-linecap="round"/><path d="M{d} L{x} 150 L0 150Z" fill="url(#fd)"/><path d="M{d}" fill="none" stroke="{c}" stroke-width="2.6" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px {c})"/><circle cx="{x}" cy="{y}" r="14" fill="{c}" opacity=".22"/><circle cx="{x}" cy="{y}" r="5.5" fill="#fff"/></svg>'''
 
 
 def front():
     one, many = record()
-    ping = "<li><b>Phone alerts</b>Know when there's a new good deal. Uses the free Whop app.</li>" if ALERTS else ""
-    fine = "Plus sales tax in some states. Renews every month until you cancel. Cancel anytime."
-    buy = f'<a class="go" href="{BUY}">Join for $19.99 a month</a><p class="price">{fine}</p>' if OPEN else '<p class="price">Opening soon.</p>'
-    menu = '''<details class="m"><summary aria-label="Menu"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M2 2h24M2 10h24M2 18h24"/></svg></summary>
-<nav><a href="#how">How it works</a><a href="#parlay">Parlays</a><a href="#get">What you get</a><a href="#record">Our record</a>''' + (f'<a href="{BUY}">Join</a>' if OPEN else "") + '''</nav></details>
-<script>{const m=document.querySelector(".m");addEventListener("click",e=>{if(!e.target.closest("summary"))m.open=false});addEventListener("keydown",e=>{if(e.key=="Escape")m.open=false})}</script>'''
+    fine = "Plus sales tax in some states. Renews every month until you cancel. Cancel anytime. 21+."
+    buy = f'<a class="go wd" href="{BUY}">Join for $19.99 a month</a>' if OPEN else '<p class="price">Opening soon.</p>'
+    def tile(name, why, s):
+        got = "".join(f'<p class="{c}"><b>{x.split()[0]}</b>{x.split()[1]}</p>' for c, x in zip(("w1", "l1"), s.split(", "))) if ", " in s else f'<p class="no">{s}</p>'
+        return f'<div class="gl"><h3>{name}</h3>{got}<small>{why}</small></div>'
+    golds = strip = ring = ""
+    if GOLD_TAB:
+        try: score = {k: m.gold_score() for k, m in MARKETS.items()}
+        except Exception as e: print("Front page gold:", type(e).__name__); score = {}
+        sc, live = score.get("gold"), MARKETS["gold"].on()
+        say = lambda x: f'{x["right"]} right, {x["wrong"]} wrong' if x["right"] + x["wrong"] else "None finished yet"
+        late = [x[2] for x in sc["last"] if x[2] is not None][::-1] if sc else []
+        if late: strip = f'<div class="gl strip"><p><b>Our newest gold calls with 5 minutes left</b></p><div class="ch" role="img" aria-label="{sum(late)} right and {len(late) - sum(late)} wrong">' + "".join("<i></i>" if ok else '<i class="x"></i>' for ok in late) + f'</div><p class="s" style="margin-top:12px">{sum(late)} right, {len(late) - sum(late)} wrong. Newest on the right.</p></div>'
+        pick = f'<a class="pk" href="{BUY}">See our call</a>' if OPEN else ""
+        old = MARKETS["gold"].round()
+        ring = f'''<div class="hr"><div class="live"><span>{"Gold, time left" if live else "Gold"}</span>{pick if live else pick.replace("See our call", "Join")}</div>''' + (f'<div class="num" id="clk" data-end="{live["end"]}" data-now="{now():.0f}">15:00</div>' if live else '<div class="cl0">Closed</div>')
+        if old: ring += spark(old[2], old[1]) + f'<p class="cap" id="cap" data-t="{old[0]}" data-n="A finished gold round" data-u="{"higher" if old[1] else "lower"}">A finished gold round</p>'
+        ring += '<div class="mk">' + "".join(f'<div><b>{html.escape(m.name)}</b><span{" class=on" if m.on() else ""}>{"Live" if m.on() else "Closed"}</span></div>' for m in MARKETS.values()) + "</div></div>"
+        if sc: golds = tile("Gold, 5 minutes left", "The easier call. Most of the round is over.", say(sc["late"])) + tile("Gold, 1 minute in", "The hard one.", say(sc["first"]))
+        rest = "".join(f'<div class="lr"><b>{html.escape(MARKETS[k].name)}</b><span>5 minutes left: {say(x["late"])}</span><span>1 minute in: {say(x["first"])}</span></div>' if x["late"]["right"] + x["late"]["wrong"] + x["first"]["right"] + x["first"]["wrong"] else f'<div class="lr"><b>{html.escape(MARKETS[k].name)}</b><span>Just started counting</span></div>' for k, x in score.items() if k != "gold")
+        strip += f'<div class="gl strip">{rest}</div>' if rest else ""
     bar = lambda name, n, c: f'<div><span>{name}</span><span>${n}</span><i style="--v:{n * 2}%;--c:{c}"></i></div>'
-    return HEAD + f"""<header><div class="w wide"><div class="top"><span class="logo">Worth It?</span><span class="tr"><a class="in" href="/login">Sign in</a>{menu}</span></div>
-<div class="hero"><div><h1>Know if the price is right before you bet.</h1><p class="lead">We check Kalshi's sports prices and tell you which ones are a good deal.</p><div style="margin-top:22px">{buy}</div></div>
-<div class="box"><p class="s">Example</p><p class="call">Worth it</p><p class="lead"><b>This bet costs $4 less than it should.</b></p><div class="cmp">{bar("Kalshi's price", 31, "#ffd91a")}{bar("What it should cost", 35, "#17120a")}</div><p class="s" style="margin-top:14px">Pays $100 if it wins. A good deal can still lose.</p></div></div></div></header>
-<main class="w wide" style="padding-top:48px"><div class="two"><section><h2 id="how">How it works</h2><ol class="steps"><li><span><b>We look at the big sportsbooks</b>Their odds tell us what a bet should cost.</span></li><li><span><b>We compare Kalshi's price</b>Fees included.</span></li><li><span><b>You get a simple answer</b>Worth it, fair price, or not worth it.</span></li></ol></section>
-<section><h2 id="parlay">Test a parlay first</h2><p>We run it 100 times so you can see how often it really hits.</p><div class="box"><p><b>Example: 3 bets in one</b></p><p>Hit <b>17</b> times. Missed <b>83</b>.</p><div class="dots" role="img" aria-label="17 hits and 83 misses">{DOTS}</div></div></section></div>
-<div class="two"><section><h2 id="get">What you get</h2><ul><li><b>Good deals in one list</b>NFL, NBA, and college football and basketball. Checked about every hour.</li><li><b>Underdogs worth a look</b>And favorites that cost too much.</li><li><b>Live games</b>NBA and NFL prices that update while they play.</li><li><b>Parlay builder</b>Build your own and see the real odds.</li>{ping}</ul></section>
-<section><h2 id="record">Our record so far</h2><div class="r"><div class="box"><span class="s">Worth it bets</span><b>{one}</b></div><div class="box"><span class="s">Daily parlays</span><b>{many}</b></div></div><p class="s" style="margin-top:12px">We count every win and every miss. It's early, so this doesn't prove anything yet.</p>
-<h2>What it can't do</h2><p>It can't tell you who will win. It only tells you if the price is good, and good prices still lose a lot. Some days there are no good deals, and we'll say so.</p></section></div>
-{f'<div class="last"><h2>See what is worth it today</h2>{buy}</div>' if OPEN else ""}</main>""" + FOOT
+    ping = "<div><b>Phone alerts</b>Know when there's a new good deal. Uses the free Whop app.</div>" if ALERTS else ""
+    head, what = ("See which way gold is leaning.", "A fresh call every 15 minutes on gold, silver, oil, stocks and more. Plus sports prices, and a check on your cash out offer.") if ring else ("Know if the price is right before you bet.", "Sports and parlays on Kalshi. We check the numbers and give you a straight answer.")
+    how = '''<section class="sec" id="how"><h2>How the calls work</h2><ol class="stps"><li><b>The round starts</b>We look at the last 3 rounds and what usually came next. This early, it's close to a coin flip.</li><li><b>The price moves</b>Once one side pulls ahead on Kalshi, the call follows it and shows how strong it is.</li><li><b>Time runs out</b>We mark it right or wrong. It counts either way.</li></ol></section>''' if ring else ""
+    return HEAD + FRONT_CSS + f'''<header><div class="w wide"><div class="top"><span class="logo">Worth It<em>?</em></span><span class="tr"><a class="in" href="/login">Sign in</a><details class="m"><summary aria-label="Menu"><svg width="26" height="14" viewBox="0 0 26 14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M2 2h22M9 12h15"/></svg></summary>
+<nav><a href="#cash">Cash out checker</a><a href="#record">Our record</a>{'<a href="#how">How the calls work</a>' if ring else ""}<a href="#try">Sports and parlays</a><a href="#get">What you get</a><a href="#ask">Questions</a>{f'<a href="{BUY}">Join</a>' if OPEN else ""}</nav></details></span></div>
+<div class="hero2">{ring}<div><h1>{head}</h1><p class="lead">{what}</p>{buy}<p class="price">{fine}</p></div></div></div></header>
+<main class="w wide" style="padding-top:0!important"><section class="sec" id="cash"><h2>Should you cash out?</h2><p>They're offering you money to quit early. See if it's fair.</p><div class="holo cash fc" style="margin-top:20px"><div><div class="two3"><label>Your parlay pays<span class="mo">$<input id="fa" inputmode="decimal" autocomplete="off" value="500"></span></label><label>They're offering<span class="mo">$<input id="fb" inputmode="decimal" autocomplete="off" value="300"></span></label></div><label style="margin-top:20px;display:flex;justify-content:space-between">Chance the rest hits<span id="fl">About 70%</span></label><input type="range" id="fp" min="1" max="99" value="70" aria-label="Chance the rest hits"></div>{CASH_RES}</div><p class="s" style="margin-top:14px">Not sure of the chance? Members pick their game and we fill it in from live odds. It's just math, and it's your call.</p></section>
+<section class="sec" id="record"><h2>Every win. Every miss.</h2><p>We count them all and never take one down.</p><div class="rec">{golds}{tile("Worth it bets", "Games where Kalshi's price looked too low.", one)}{tile("Daily parlays", "Safer, balanced and long shot.", many)}</div>{strip}<p class="s" style="margin-top:16px">It's early, so this doesn't prove anything yet. Past results don't promise future ones, and being right a lot isn't the same as making money.</p></section>
+{how}
+<section class="sec" id="try"><h2>We do sports too</h2><div class="tabs" role="tablist" aria-label="Sports and parlays"><button role="tab" id="t-parlay" aria-controls="p-parlay" data-p="parlay" aria-selected="true">Parlays</button><button role="tab" id="t-sports" aria-controls="p-sports" data-p="sports" aria-selected="false" tabindex="-1">Sports</button></div>
+<div class="gl pane" id="p-parlay" role="tabpanel" aria-labelledby="t-parlay"><div class="sp"><div><p class="lead"><b>Add a bet and watch what happens.</b></p><div class="stp"><button id="less" aria-label="Take one off">&minus;</button><b id="legs">3 bets</b><button id="more" aria-label="Add one">+</button></div><p class="s">Say each one has a 60% chance.</p></div><div><p class="lead"><b id="hit" aria-live="polite"></b></p><div class="dots" id="dots" role="img"></div></div></div></div>
+<div class="gl pane" id="p-sports" role="tabpanel" aria-labelledby="t-sports" hidden><div class="sp"><div><p class="s">Example</p><p class="call">Worth it</p><p class="lead"><b>This bet costs $4 less than it should.</b></p><p class="s" style="margin-top:8px">Pays $100 if it wins. A good deal can still lose.</p></div><div><div class="cmp" style="margin-top:0">{bar("Kalshi's price", 31, "var(--a)")}{bar("What it should cost", 35, "var(--ink)")}</div><p class="s" style="margin-top:18px">The big sportsbooks' odds tell us what it should cost. Kalshi's price has the fee included.</p></div></div></div></section>
+<section class="sec" id="get"><h2>What you get</h2><div class="get">{"<div><b>15-minute calls</b>Higher or lower on gold, silver, oil, the S&amp;P 500, natural gas and copper, while each one is open.</div>" if ring else ""}<div><b>Cash out checker</b>Pick your live games and we fill in the chances for you.</div><div><b>Good deals in one list</b>NFL, NBA, and college football and basketball. Checked about every hour.</div><div><b>Live games</b>NBA and NFL prices that update while they play.</div><div><b>Parlay builder</b>Build your own and see the real odds.</div><div><b>Underdogs worth a look</b>And favorites that cost too much.</div>{ping}</div></section>
+<div class="gl buy"><h2>Get all of it</h2><p class="big">$19.99</p><p>a month</p>{buy}<p class="price">{fine}</p></div>
+<section class="sec" id="ask"><h2>Questions</h2><div class="q"><details><summary>Can it tell me who will win?</summary><p>No. It tells you if the price is good, and good prices still lose a lot.</p></details><details><summary>Will there be a good deal every day?</summary><p>No. Some days there aren't any, and we'll say so.</p></details><details><summary>Do you place bets for me?</summary><p>No. We never take bets or hold your money. If you bet, you do it yourself on your own Kalshi account.</p></details><details><summary>How do I sign in after I pay?</summary><p>Use Whop, with the same email you paid with. Whop handles the payment, and we never see your card.</p></details></div></section></main>
+{f'<div id="bar"><b>$19.99 a month</b><a class="go" href="{BUY}">Join</a></div>' if OPEN else ""}''' + UI + FRONT_JS + FOOT
 
 
 def note(title, text, button=""):
-    return HEAD + f'<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It?</a></div><h1>{title}</h1><p>{text}</p>{button}</div></header>' + FOOT
+    return HEAD + f'<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It<em>?</em></a></div><h1>{title}</h1><p>{text}</p>{button}</div></header>' + FOOT
 
 
 def locked():
@@ -862,7 +1053,7 @@ def locked():
 def join(base=BASE):
     """The payment form, drawn by Whop inside our page. Card details go straight to Whop and never touch this server."""
     make = json.dumps(dict(plan=PLAN, returnUrl=base + "/welcome"))
-    return HEAD + f'''<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It?</a><a class="in" href="/login">Sign in</a></div>
+    return HEAD + f'''<header><div class="w"><div class="top"><a class="logo" href="/" style="text-decoration:none">Worth It<em>?</em></a><a class="in" href="/login">Sign in</a></div>
 <h1>Join for $19.99 a month</h1><p>Plus sales tax in some states. It renews every month until you cancel. You can cancel anytime. 21+ only.</p></div></header>
 <main class="w" style="padding-top:26px"><div id="checkout" style="min-height:120px"></div><p id="slow" style="margin-top:18px">Form not loading? <a href="{html.escape(LINK)}">Pay on Whop instead</a>.</p></main>
 <script src="https://cdn.whop.com/elements/amber/elements.js" data-whop-elements></script>
@@ -908,7 +1099,7 @@ class Page(BaseHTTPRequestHandler):
             self.send_response(200); [self.send_header(k, v) for k, v in (("Content-Type", "image/png"), ("Content-Length", str(len(ICON))), ("Cache-Control", "public, max-age=86400"))]; self.end_headers()
             return self.command == "HEAD" or self.wfile.write(ICON)
         if path == "/health": return self.health()
-        if path == "/login": return self.login()
+        if path == "/login": return self.login({"to=app": "/app", "to=cash": "/cash"}.get(query, "/gold" if GOLD_TAB else "/app"))
         if path == "/callback": return self.callback(dict(urllib.parse.parse_qsl(query)))
         if path == "/welcome": return self.reply(welcome(dict(urllib.parse.parse_qsl(query))))
         if path == "/join":  # before opening, only the owner or a member can look at it
@@ -918,17 +1109,24 @@ class Page(BaseHTTPRequestHandler):
             return self.reply(HEAD + '<main class="w"><h2>Worth It?</h2><p>Your picks are on the Worth It? website.</p><p><a class="go" target="_blank" rel="noopener" href="/app">Open Worth It?</a></p></main></body></html>',
                               frame="frame-ancestors https://whop.com https://*.whop.com")
         if path in ("/gold", "/gold.json", "/gold/test"):
-            who = unseal("user", self.cookie("who")); mine = boss(who)
-            if mine or GOLD_TAB and path != "/gold/test" and paid(who):
-                if path == "/gold.json": return self.reply(json.dumps(gold_json()), "application/json")
+            who = unseal("user", self.cookie("who")); mine = boss(who); member = GOLD_TAB and paid(who)
+            if mine or member and path != "/gold/test":
+                m = MARKETS.get(dict(urllib.parse.parse_qsl(query)).get("m"), MARKETS["gold"])
+                if path == "/gold.json": return self.reply(json.dumps({**m.gold_json(), "m": m.key, "tk": m.ticket(), "all": [x.brief() for x in MARKETS.values()]}), "application/json")
                 return self.reply(gold_live(mine) if path == "/gold" else gold_page())
+            if GOLD_TAB and path == "/gold": return self.reply(locked(), code=403) if who else self.go("/login")
+        if path in ("/cash", "/legs.json"):
+            who = unseal("user", self.cookie("who"))
+            if not who: return self.go("/login?to=cash") if path == "/cash" else self.reply('{"error":"members only"}', "application/json", 403)
+            if not paid(who): return self.reply(locked(), code=403) if path == "/cash" else self.reply('{"error":"members only"}', "application/json", 403)
+            return self.reply(cash_page()) if path == "/cash" else self.reply(json.dumps(legs()), "application/json")
         if path == "/alerts":
             if owner(unseal("user", self.cookie("who"))): return self.reply(alert_page())
         if path not in ("/app", "/live.json", "/deals.json"): return self.reply(note("Page not found", "That page isn't here."), code=404)
         user = unseal("user", self.cookie("who"))
         ok = paid(user)
         if path == "/app":
-            if not user: return self.go("/login")
+            if not user: return self.go("/login?to=app")
             if not ok: return self.reply(locked(), code=403)
             try: return self.reply(with_gold(W.REPORT.read_bytes(), GOLD_TAB or boss(user), self.base()))
             except OSError: return self.reply(note("Checking prices", "We're getting today's prices. Give it a minute and reload."), code=503)
@@ -948,12 +1146,12 @@ class Page(BaseHTTPRequestHandler):
             return self.reply(alert_page(("<b>It didn't send.</b> " + html.escape(why) if why else "<b>Sent.</b> Check your phone.") + "<br><br>"))
         self.reply(note("Page not found", "That page isn't here."), code=404)
 
-    def login(self):
+    def login(self, to="/app"):
         if not (APP and WKEY and PRODUCT): return self.reply(note("Opening soon", "Sign in isn't turned on yet."), code=503)
         st, ver = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
         ask_for = dict(response_type="code", client_id=APP, redirect_uri=self.base() + "/callback", scope="openid", state=st, nonce=secrets.token_urlsafe(16),
                        code_challenge=b64(hashlib.sha256(ver.encode()).digest()), code_challenge_method="S256")
-        self.go(f"{WHOP}/oauth/authorize?" + urllib.parse.urlencode(ask_for), self.set_cookie("try", seal("try", [st, ver], 900), 900))
+        self.go(f"{WHOP}/oauth/authorize?" + urllib.parse.urlencode(ask_for), self.set_cookie("try", seal("try", [st, ver, to], 900), 900))
 
     def callback(self, q):
         again = '<a class="go" href="/login">Try again</a>'
@@ -971,7 +1169,7 @@ class Page(BaseHTTPRequestHandler):
         except (OSError, ValueError, KeyError, TypeError) as e: print("Whop sign in failed:", type(e).__name__); user = ""
         if not user: return self.reply(note("Whop didn't answer", "We couldn't finish signing you in.", again), code=502, extra=[("Set-Cookie", clear)])
         SEEN.pop(user, None)        # ask Whop fresh, in case they just paid
-        self.go("/app", clear, self.set_cookie("who", seal("user", user, 30 * 86400), 30 * 86400))
+        self.go(kept[2] if len(kept) > 2 and kept[2] in ("/gold", "/cash") else "/app", clear, self.set_cookie("who", seal("user", user, 30 * 86400), 30 * 86400))
 
     def health(self):
         self.reply(json.dumps(dict(working=now() - state.get("ok", 0) < 120, status=state["note"], key_set=bool(KEY), credits_left=state["left"], private_storage=bool(DISK), scores_saved=state.get("scores", 0),
@@ -985,7 +1183,7 @@ if __name__ == "__main__":
     if KEY:
         threading.Thread(target=worker, daemon=True).start()
         threading.Thread(target=hourly, daemon=True).start()
-        threading.Thread(target=gold_watch, daemon=True).start()
+        for n, m in enumerate(MARKETS.values()): threading.Thread(target=gold_watch, args=(m, n * 6), daemon=True).start()
     else: seed(); state["note"] = "Add ODDS_API_KEY in Railway's Variables tab"
     port = int(os.environ.get("PORT", 8080))
     print("Worth It? running on port", port)
